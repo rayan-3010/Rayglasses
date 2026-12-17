@@ -42,7 +42,10 @@ input[type=range]{width:100%;accent-color:var(--blue)}
 .tile{position:relative;aspect-ratio:1;padding:0;overflow:hidden;border-radius:14px;min-height:0;font-size:13px}
 .tile img,.tile video{width:100%;height:100%;object-fit:cover;display:block}
 .tile span{position:absolute;left:7px;bottom:7px;background:rgba(0,0,0,.72);border-radius:99px;padding:1px 9px}
-#gallery h2:first-child{margin-top:4px}
+.ghead{display:flex;justify-content:space-between;align-items:center;margin:4px 0 12px}.ghead h2{margin:0}.ghead button{min-height:44px;border-radius:99px;padding:0 18px}
+.choosing{padding-bottom:110px}.choosing .tile{opacity:.6}.choosing .tile[aria-pressed=true]{opacity:1;background:var(--card);border-color:var(--sky);box-shadow:0 0 0 2px var(--sky)}
+.choosing .tile[aria-pressed=true]::after{content:'';position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:50%;background:var(--blue) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 12.5l3.500 3.500L17 8.500'/%3E%3C/svg%3E")}
+#bar{position:fixed;left:0;right:0;bottom:calc(65px + env(safe-area-inset-bottom));z-index:3;background:rgba(0,0,0,.92);border-top:1px solid var(--line);padding:10px 16px}#bar p{text-align:center;max-width:none;margin-bottom:8px}#bar div{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:648px;margin:auto}
 #soon{aspect-ratio:4/3;display:flex;flex-direction:column;justify-content:flex-end;gap:6px;padding:22px;border:1px solid var(--line);border-radius:20px;background:linear-gradient(180deg,transparent 30%,#000 88%),repeating-conic-gradient(#0a2a94 0 25%,#061546 0 50%) 0 0/25% 33.334%}
 #soon h2{margin:0;font-size:24px}#soon p{color:#d2d2d7}
 #viewer{position:fixed;inset:0;background:#000;z-index:5;overflow:auto;padding:calc(12px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom))}
@@ -64,20 +67,23 @@ document.body.innerHTML=`
   <div class="four"><button class="main" id="bp">Take photo</button><button id="br">Record</button><button id="bt" aria-pressed="false">Track objects</button><button id="bl" aria-pressed="false">Listen</button></div>
 </section>
 <section id="colour" hidden>
-  <div class="four"><button id="cauto" aria-pressed="false">Auto colour</button><button id="cpick" aria-pressed="false">Tap on white</button><button id="chold">Hold for original</button><button id="creset">Reset</button></div>
+  <div class="four"><button id="cauto" aria-pressed="false">Auto colour</button><button id="cpick" aria-pressed="false">Tap on white</button><button id="clock" aria-pressed="false">Lock colours</button><button id="chold">Hold for original</button></div>
 </section>
 <p id="note" role="status"></p>
 <section id="colour2" hidden>
-  <h2 style="margin-top:14px">Fine tune</h2><div id="looks"></div>
+  <h2 style="margin-top:14px">Fine tune</h2><p>Every change saves by itself, on the glasses and on this phone.</p><div id="looks"></div>
+  <button id="creset" style="width:100%;margin-top:10px">Reset all colours</button>
+  <h2>Date and time</h2><div class="row" style="margin-top:0"><button id="cstamp" aria-pressed="false">Stamp on photos and clips</button></div>
   <h2>Camera</h2><p id="nocam">These need version 5 or newer on the glasses.</p><div id="sets"></div>
 </section>
 <section id="gallery" hidden>
-  <h2>On this phone</h2><p id="pe">Photos and clips you take with this app open show up here.</p><div class="grid" id="pg"></div>
+  <div class="ghead"><h2>On this phone</h2><button id="gs">Select</button></div><p id="pe">Photos and clips you take with this app open show up here.</p><div class="grid" id="pg"></div>
   <h2>On the glasses</h2><p id="ge">Looking</p><div class="grid" id="gg"></div>
   <button id="more" hidden style="width:100%;margin-top:12px">Show more</button>
 </section>
 <section id="chess" hidden><div id="soon"><h2>Coming soon</h2><p>Look at a chessboard through the glasses and hear the best move in your headphones.</p></div></section>
 </main>
+<div id="bar" hidden><p id="bt2" role="status"></p><div><button id="ba">Select all</button><button id="bs" class="main">Save</button><button id="bd">Delete</button></div></div>
 <div id="viewer" hidden><div class="in"><button id="vx">Close</button><div id="media"></div><p id="vt" role="status" style="margin-top:12px"></p>
   <div class="row"><button class="main" id="vs">Save to Photos</button><button id="vd">Delete</button></div></div></div>
 <nav aria-label="Sections"><div><button data-t="live" aria-current="page">Live</button><button data-t="gallery">Gallery</button><button data-t="colour">Colour</button><button data-t="chess">Chess</button></div></nav>`;
@@ -99,7 +105,7 @@ function go(t){
   $('colour2').hidden=t!='colour';$('view').hidden=$('note').hidden=t!='live'&&t!='colour';
   $('title').textContent=NAMES[t];scrollTo(0,0);picking(false);
   try{history.replaceState(null,'','#'+t)}catch(e){}
-  if(t=='gallery')loadGlasses();if(t=='colour')drawSets();
+  if(choosing)choose(false);if(t=='gallery')loadGlasses();if(t=='colour')drawSets();
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.t));
 
@@ -156,7 +162,7 @@ async function showPhone(){
     const m=document.createElement(i.kind=='video'?'video':'img');
     if(i.kind=='video'){m.muted=true;m.playsInline=true;m.preload='metadata';m.src=u+'#t=0.1';b.innerHTML='<span>Clip</span>';b.prepend(m);b.setAttribute('aria-label','Open clip')}
     else{m.src=u;m.alt='';b.append(m);b.setAttribute('aria-label','Open photo')}
-    b.onclick=()=>openPhone(i);return b;
+    b.dataset.k='p'+i.id;b.what={phone:i};b.onclick=()=>tap(b.dataset.k,b.what,()=>openPhone(i));return b;
   }));
 }
 async function drop(i){const k=mem.indexOf(i);if(k>=0)mem.splice(k,1);else if(db)await store('readwrite',s=>s.delete(i.id));showPhone()}
@@ -174,16 +180,16 @@ function openPhone(i){
   closeViewer();const blob=new Blob([i.buf],{type:i.type});vurl=URL.createObjectURL(blob);
   const m=document.createElement(i.kind=='video'?'video':'img');m.src=vurl;
   if(i.kind=='video'){m.controls=true;m.playsInline=true}else m.alt='Photo from the glasses';
-  openViewer(m,'',()=>toPhotos(i),async()=>{await drop(i);closeViewer()});
+  openViewer(m,when(i.id),()=>toPhotos([i]),async()=>{await drop(i);closeViewer()});
 }
 // Safari only lets secure (https) pages save to Photos, so hand the file to our https page.
-function toPhotos(i){
+function toPhotos(items,tell=t=>$('vt').textContent=t){
   const w=window.open(BASE+'save.html');
-  if(!w){$('vt').textContent='Safari blocked the save page. Allow pop-ups and try again.';return}
+  if(!w)return tell('Safari blocked the save page. Allow pop-ups and try again.');
   const origin=new URL(BASE).origin;
-  const t=setTimeout(()=>{removeEventListener('message',go);$('vt').textContent='The save page did not open. It needs mobile signal.'},20000);
+  const t=setTimeout(()=>{removeEventListener('message',go);tell('The save page did not open. It needs mobile signal.')},20000);
   function go(e){if(e.source!==w||e.origin!==origin||!e.data||!e.data.rayReady)return;
-    clearTimeout(t);removeEventListener('message',go);w.postMessage({name:i.name,type:i.type,buf:i.buf},origin)}
+    clearTimeout(t);removeEventListener('message',go);w.postMessage({items:items.map(i=>({name:i.name,type:i.type,buf:i.buf}))},origin)}
   addEventListener('message',go);
 }
 
@@ -205,7 +211,7 @@ function moreGlasses(){
     if(clip){b.innerHTML='<span>Clip, '+Math.max(1,Math.round(f.s/1e6))+' MB</span>'}
     else{const m=document.createElement('img');m.loading='lazy';m.alt='';m.src=FILES+'/?f='+f.n;b.append(m)}
     b.setAttribute('aria-label',(clip?'Open clip ':'Open photo ')+f.n);
-    b.onclick=()=>clip?openClip(f):openShot(f);$('gg').append(b);
+    b.dataset.k='g'+f.n;b.what={file:f};b.onclick=()=>tap(b.dataset.k,b.what,()=>clip?openClip(f):openShot(f));$('gg').append(b);
   }
   shown+=12;$('more').hidden=shown>=files.length;
 }
@@ -217,10 +223,10 @@ async function remove(f){
 async function openShot(f){
   closeViewer();const job=vjob;openViewer(null,'Loading');
   try{
-    const b=await gradeBlob(await(await fetch(FILES+'/?f='+f.n)).blob());if(job!=vjob)return;
+    const b=await gradeBlob(await(await fetch(FILES+'/?f='+f.n)).blob(),taken(f));if(job!=vjob)return;
     const item={name:f.n,type:'image/jpeg',buf:await b.arrayBuffer()};vurl=URL.createObjectURL(b);
     const m=new Image();m.src=vurl;m.alt='Photo from the glasses';
-    openViewer(m,'',()=>toPhotos(item),()=>remove(f));
+    openViewer(m,taken(f)?when(taken(f)):'',()=>toPhotos([item]),()=>remove(f));
   }catch(e){$('vt').textContent='Could not load it. Are the glasses still on?'}
 }
 // Clips on the card are .avi, which iPhones cannot play. Copy one over, play it once and record it as a normal video.
@@ -240,37 +246,77 @@ function readAvi(buf){
   return{step:fps,pics,pcm};
 }
 const videoType=()=>window.MediaRecorder&&['video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
-async function openClip(f){
-  closeViewer();const job=vjob;wakeSound();
-  if(f.s>2.5e8){openViewer(null,'This clip is too big for the phone. Read the memory card on a computer instead.',null,()=>remove(f));return}
-  openViewer(null,'Copying 0%',null,()=>remove(f));
-  try{
-    const r=await fetch(FILES+'/?f='+f.n),rd=r.body.getReader(),all=new Uint8Array(f.s);let at=0;
-    for(;;){const{done,value}=await rd.read();if(job!=vjob){rd.cancel();return}if(done)break;all.set(value.subarray(0,f.s-at),at);at+=value.length;$('vt').textContent='Copying '+Math.min(99,Math.round(at*100/f.s))+'%'}
-    const a=readAvi(all.buffer);if(!a.pics.length)throw new Error('empty');
-    const cv=document.createElement('canvas'),g=cv.getContext('2d'),first=await decode(a.pics[0]);
-    cv.width=first.width;cv.height=first.height;const tone=fresh();g.drawImage(grade(first,tone),0,0);
-    $('media').replaceChildren(cv);$('vt').textContent='Playing it once to turn it into a normal video. Keep this open.';
-    const type=videoType(),tracks=cv.captureStream(25).getVideoTracks(),parts=[];let src=null;
-    if(ac&&a.pcm.length){
-      const b=ac.createBuffer(1,a.pcm.length,16000);b.copyToChannel(a.pcm,0);const d=ac.createMediaStreamDestination();
-      src=ac.createBufferSource();src.buffer=b;src.connect(d);src.connect(ac.destination);tracks.push(...d.stream.getAudioTracks());
-    }
-    const mr=new MediaRecorder(new MediaStream(tracks),{mimeType:type,videoBitsPerSecond:5e6});
-    mr.ondataavailable=e=>e.data.size&&parts.push(e.data);
-    const ended=new Promise(ok=>mr.onstop=ok);mr.start(1000);if(src)src.start();
-    const t0=performance.now();let last=-1;
-    while(job==vjob){
-      const i=Math.floor((performance.now()-t0)/1000/a.step);if(i>=a.pics.length)break;
-      if(i!=last){last=i;const im=await decode(a.pics[i]);g.drawImage(grade(im,tone),0,0,cv.width,cv.height);if(im.close)im.close()}
-      await new Promise(requestAnimationFrame);
-    }
-    if(src)try{src.stop()}catch(e){}
-    mr.stop();await ended;if(job!=vjob)return;
-    const item=await keep(new Blob(parts,{type}),'video',f.n.replace(/\.avi$/i,type=='video/mp4'?'.mp4':'.webm'));
-    openPhone(item);$('vt').textContent='Copied to your phone.';
-  }catch(e){if(job==vjob)$('vt').textContent='Could not copy this clip. Stay close to the glasses and try again.'}
+const taken=f=>f.t>1.6e9?f.t*1000:0;
+async function convert(f,live,tell,show){ // live() turns false if the person gave up
+  if(f.s>2.5e8)throw new Error('big');
+  const r=await fetch(FILES+'/?f='+f.n),rd=r.body.getReader(),all=new Uint8Array(f.s);let at=0;
+  for(;;){const{done,value}=await rd.read();if(!live()){rd.cancel();return null}if(done)break;all.set(value.subarray(0,f.s-at),at);at+=value.length;tell('Copying '+Math.min(99,Math.round(at*100/f.s))+'%')}
+  const a=readAvi(all.buffer);if(!a.pics.length)throw new Error('empty');
+  const cv=document.createElement('canvas'),g=cv.getContext('2d'),first=await decode(a.pics[0]),tone=fresh(),t1=taken(f),began=t1?t1-a.pics.length*a.step*1000:0;
+  const paint=(im,i)=>{g.drawImage(grade(im,tone),0,0,cv.width,cv.height);stampOn(g,cv.width,cv.height,began&&began+i*a.step*1000)};
+  cv.width=first.width;cv.height=first.height;paint(first,0);show(cv);tell('Playing it once to turn it into a normal video. Keep this open.');
+  const type=videoType(),tracks=cv.captureStream(25).getVideoTracks(),parts=[];let src=null;
+  if(ac&&a.pcm.length){
+    const b=ac.createBuffer(1,a.pcm.length,16000);b.copyToChannel(a.pcm,0);const d=ac.createMediaStreamDestination();
+    src=ac.createBufferSource();src.buffer=b;src.connect(d);tracks.push(...d.stream.getAudioTracks());
+  }
+  const rec=new MediaRecorder(new MediaStream(tracks),{mimeType:type,videoBitsPerSecond:5e6});
+  rec.ondataavailable=e=>e.data.size&&parts.push(e.data);
+  const ended=new Promise(ok=>rec.onstop=ok);rec.start(1000);if(src)src.start();
+  const t0=performance.now();let was=-1;
+  while(live()){
+    const i=Math.floor((performance.now()-t0)/1000/a.step);if(i>=a.pics.length)break;
+    if(i!=was){was=i;const im=await decode(a.pics[i]);paint(im,i);if(im.close)im.close()}
+    await new Promise(requestAnimationFrame);
+  }
+  if(src)try{src.stop()}catch(e){}
+  rec.stop();await ended;if(!live())return null;
+  return keep(new Blob(parts,{type}),'video',f.n.replace(/\.avi$/i,type=='video/mp4'?'.mp4':'.webm'));
 }
+const clipError=e=>e.message=='big'?'This clip is too big for the phone. Read the memory card on a computer instead.':'Could not copy this clip. Stay close to the glasses and try again.';
+async function openClip(f){
+  closeViewer();const job=vjob;wakeSound();openViewer(null,'Copying 0%',null,()=>remove(f));
+  try{
+    const item=await convert(f,()=>job==vjob,t=>$('vt').textContent=t,cv=>$('media').replaceChildren(cv));
+    if(item){openPhone(item);$('vt').textContent='Copied to your phone.'}
+  }catch(e){if(job==vjob)$('vt').textContent=clipError(e)}
+}
+
+// ---------- choosing several at once ----------
+let choosing=false,chosen=new Map(),ready=null,batch=0;
+function choose(on){choosing=on;chosen.clear();ready=null;batch++;$('gallery').classList.toggle('choosing',on);$('gs').textContent=on?'Cancel':'Select';$('bar').hidden=!on;marks()}
+function marks(){
+  for(const t of document.querySelectorAll('#gallery .tile'))t.setAttribute('aria-pressed',choosing&&chosen.has(t.dataset.k));
+  if(!choosing)document.querySelectorAll('#gallery .tile').forEach(t=>t.removeAttribute('aria-pressed'));
+  const n=chosen.size;$('bs').disabled=$('bd').disabled=!n;$('bs').textContent=ready?'Continue':n?'Save '+n:'Save';$('bd').textContent=n?'Delete '+n:'Delete';
+  $('bt2').textContent=ready?'Ready. Tap Continue to save them to Photos.':n?n+' selected':'Tap the ones you want';
+}
+function tap(k,what,open){if(!choosing)return open();ready=null;chosen.has(k)?chosen.delete(k):chosen.set(k,what);marks()}
+$('gs').onclick=()=>choose(!choosing);
+$('ba').onclick=()=>{while(shown<files.length)moreGlasses();ready=null;const all=[...document.querySelectorAll('#gallery .tile')],full=all.every(t=>chosen.has(t.dataset.k));chosen.clear();if(!full)all.forEach(t=>chosen.set(t.dataset.k,t.what));marks()};
+$('bs').onclick=async()=>{
+  if(ready){const go=ready;toPhotos(go,t=>$('bt2').textContent=t);return}
+  const list=[...chosen.values()],mine=++batch;
+  if(list.every(w=>w.phone))return toPhotos(list.map(w=>w.phone),t=>$('bt2').textContent=t);
+  wakeSound();$('bs').disabled=$('bd').disabled=$('ba').disabled=true;const out=[];let lost=0,i=0;
+  for(const w of list){
+    i++;const tell=t=>{if(mine==batch)$('bt2').textContent=i+' of '+list.length+': '+t};
+    try{
+      if(w.phone)out.push(w.phone);
+      else if(/\.avi$/i.test(w.file.n)){const v=await convert(w.file,()=>mine==batch,tell,()=>{});if(v)out.push(v)}
+      else{tell('Copying');const b=await gradeBlob(await(await fetch(FILES+'/?f='+w.file.n)).blob(),taken(w.file));out.push({name:w.file.n,type:'image/jpeg',buf:await b.arrayBuffer()})}
+    }catch(e){lost++}
+    if(mine!=batch){$('ba').disabled=false;return}
+  }
+  $('ba').disabled=false;ready=out.length?out:null;marks();if(lost)$('bt2').textContent=(out.length?'Ready, but ':'')+lost+' could not be copied. '+(out.length?'Tap Continue to save the rest.':'Stay close to the glasses and try again.');
+};
+let sureDelete=0;
+$('bd').onclick=async()=>{
+  if(Date.now()-sureDelete>4000){sureDelete=Date.now();$('bd').textContent='Tap again';return}
+  sureDelete=0;const list=[...chosen.values()];$('bd').disabled=true;
+  for(const w of list){if(w.phone)await drop(w.phone);else await fetch(FILES+'/delete?f='+w.file.n,{method:'POST'}).catch(()=>{})}
+  choose(false);loadGlasses();
+};
 
 // ---------- taking photos and clips ----------
 let mr=null,rec=false,t0=0;
@@ -293,7 +339,7 @@ function setRec(on){
   if(on){t0=Date.now();startClip()}else{if(mr&&mr.state!='inactive')mr.stop();mr=null}
 }
 async function grabPhoto(){
-  try{const r=await fetch('/photo',{cache:'no-store'});if(r.ok){await keep(await gradeBlob(await r.blob()),'img','photo-'+stamp()+'.jpg');note('Photo saved in Gallery.')}}catch(e){}
+  try{const r=await fetch('/photo',{cache:'no-store'});if(r.ok){await keep(await gradeBlob(await r.blob(),Date.now()),'img','photo-'+stamp()+'.jpg');note('Photo saved in Gallery.')}}catch(e){}
 }
 
 // ---------- camera settings (kept on the glasses) ----------
@@ -316,7 +362,7 @@ async function drawSets(){
 
 // ---------- colour correction (done on the phone, so clips and photos get it too) ----------
 const LOOKS=[['light','Brightness',-50,50],['warm','Warmth',-50,50],['tint','Green, pink',-50,50],['sat','Colour',-50,50],['con','Contrast',-50,50],['edge','Brighter edges',0,100],['noise','Less grain',0,100],['purple','Less purple',0,100]];
-const PLAIN={mode:'auto',gain:[1,1,1],warm:0,tint:0,sat:0,light:0,con:0,edge:20,noise:50,purple:0};
+const PLAIN={mode:'auto',gain:[1,1,1],warm:0,tint:0,sat:0,light:0,con:0,edge:20,noise:50,purple:0,stamp:1};
 let look={...PLAIN},raw=false;
 try{look={...PLAIN,...JSON.parse(localStorage.getItem('look')||'{}')}}catch(e){}
 // Saved on the phone straight away, and on the glasses a moment later. The glasses' copy wins, so it survives
@@ -324,7 +370,7 @@ try{look={...PLAIN,...JSON.parse(localStorage.getItem('look')||'{}')}}catch(e){}
 let lookTimer=0;
 function saveLook(){
   const t=JSON.stringify(look);try{localStorage.setItem('look',t)}catch(e){}
-  clearTimeout(lookTimer);lookTimer=setTimeout(()=>fetch('/look',{method:'POST',body:t}).catch(()=>{}),700);
+  clearTimeout(lookTimer);lookTimer=setTimeout(()=>{lookTimer=0;fetch('/look',{method:'POST',body:t}).catch(()=>{})},700);
 }
 async function loadLook(){
   try{const r=await fetch('/look',{cache:'no-store'});if(!r.ok)return;const o=await r.json();
@@ -383,7 +429,8 @@ function grade(img,m){
   if(!U||raw)return img;
   if(look.mode=='off'&&LOOKS.every(([k])=>k=='edge'||k=='noise'||!look[k]))return img;
   const auto=look.mode!='off',now=performance.now();
-  if(auto&&(m.at<0||now-m.at>250)){study(img,m,.18,look.mode=='set'?look.gain:null);m.at=now}
+  if(look.mode=='lock'&&look.fix){[m.g,m.lo,m.G,m.hi]=[look.fix.g,look.fix.lo,look.fix.G,look.fix.hi]}
+  else if(auto&&(m.at<0||now-m.at>250)){study(img,m,.18,look.mode=='set'?look.gain:null);m.at=now}
   const g=(auto?m.g:[1,1,1]).slice(),w=look.warm/100,t=look.tint/100;
   g[0]*=1+w*.7+t*.25;g[2]*=1-w*.7+t*.25;g[1]*=1-t*.5;
   const same=last===m&&gc.width==img.width&&gc.height==img.height;if(gc.width!=img.width||gc.height!=img.height){gc.width=img.width;gc.height=img.height}
@@ -395,14 +442,34 @@ function grade(img,m){
   if(m===scene&&grain>0){gl.activeTexture(gl.TEXTURE1);gl.copyTexImage2D(gl.TEXTURE_2D,0,gl.RGB,0,0,gc.width,gc.height,0);gl.activeTexture(gl.TEXTURE0)}
   last=m;return gc;
 }
-async function gradeBlob(blob){
-  if(!U||raw)return blob;
-  try{const i=await decode(blob),cv=document.createElement('canvas');cv.width=i.width;cv.height=i.height;cv.getContext('2d').drawImage(grade(i,fresh()),0,0);if(i.close)i.close();
-    return await new Promise(ok=>cv.toBlob(b=>ok(b||blob),'image/jpeg',.93))}catch(e){return blob}
+const two=v=>String(v).padStart(2,'0'),MON='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+const when=t=>{const d=new Date(t);return d.getDate()+' '+MON[d.getMonth()]+' '+d.getFullYear()+', '+two(d.getHours())+':'+two(d.getMinutes())+':'+two(d.getSeconds())};
+function stampOn(g,w,h,t){
+  if(!look.stamp||!t)return;const z=Math.round(w/34),q=Math.round(z*.8);
+  g.save();g.font='600 '+z+'px Inter,system-ui,sans-serif';g.textAlign='right';g.textBaseline='alphabetic';g.lineJoin='round';g.lineWidth=z/6;g.strokeStyle='rgba(0,0,0,.65)';g.fillStyle='#fff';
+  g.strokeText(when(t),w-q,h-q);g.fillText(when(t),w-q,h-q);g.restore();
+}
+// Writes the capture time inside the photo file too, so Photos files it under the right day.
+async function exif(blob,t){
+  const b=new Uint8Array(await blob.arrayBuffer());if(!t||b[0]!=255||b[1]!=216)return blob;
+  const d=new Date(t),s=d.getFullYear()+':'+two(d.getMonth()+1)+':'+two(d.getDate())+' '+two(d.getHours())+':'+two(d.getMinutes())+':'+two(d.getSeconds())+'\0';
+  const x=new Uint8Array(4+6+8+18+38+20),v=new DataView(x.buffer);let o=0;
+  const asc=(p,q)=>{for(let i=0;i<q.length;i++)x[p+i]=q.charCodeAt(i)};
+  v.setUint16(0,0xFFE1);v.setUint16(2,x.length-2);asc(4,'Exif\0\0');o=10;asc(o,'MM');v.setUint16(o+2,42);v.setUint32(o+4,8);
+  const tag=(p,id,type,n,val)=>{v.setUint16(p,id);v.setUint16(p+2,type);v.setUint32(p+4,n);v.setUint32(p+8,val)};
+  v.setUint16(o+8,1);tag(o+10,0x8769,4,1,26);v.setUint32(o+22,0);          // points at the block below
+  v.setUint16(o+26,1);tag(o+28,0x9003,2,20,44);v.setUint32(o+40,0);asc(o+44,s); // DateTimeOriginal
+  return new Blob([b.subarray(0,2),x,b.subarray(2)],{type:'image/jpeg'});
+}
+async function gradeBlob(blob,t){
+  try{
+    const i=await decode(blob),cv=document.createElement('canvas'),g=cv.getContext('2d');cv.width=i.width;cv.height=i.height;g.drawImage(grade(i,fresh()),0,0);if(i.close)i.close();
+    stampOn(g,cv.width,cv.height,t);return await exif(await new Promise(ok=>cv.toBlob(b=>ok(b||blob),'image/jpeg',.93)),t);
+  }catch(e){return blob}
 }
 let scene=fresh(),lastImg=document.createElement('canvas');const lx=lastImg.getContext('2d',{willReadFrequently:true});
 function drawLooks(){
-  $('cauto').setAttribute('aria-pressed',look.mode=='auto');
+  $('cauto').setAttribute('aria-pressed',look.mode=='auto');$('clock').setAttribute('aria-pressed',look.mode=='lock');$('clock').textContent=look.mode=='lock'?'Colours locked':'Lock colours';$('cstamp').setAttribute('aria-pressed',!!look.stamp);
   $('looks').replaceChildren(...LOOKS.map(x=>control(x,k=>look[k],(k,v)=>{look[k]=v;saveLook()})));
 }
 $('cauto').onclick=()=>{const on=look.mode!='auto';look.mode=on?'auto':'off';scene=fresh();saveLook();drawLooks();picking(false);note(on?'Auto colour is on. It keeps adjusting as the light changes.':'Auto colour is off.')};
@@ -419,7 +486,18 @@ $('view').onclick=e=>{
 };
 for(const[ev,on]of[['pointerdown',true],['pointerup',false],['pointerleave',false],['pointercancel',false]])$('chold').addEventListener(ev,()=>{raw=on});
 $('chold').oncontextmenu=e=>e.preventDefault();
-$('creset').onclick=()=>{look={...PLAIN,gain:[1,1,1]};scene=fresh();saveLook();drawLooks();note('Colour is back to automatic.')};
+const r3=v=>Math.round(v*1e3)/1e3;
+$('clock').onclick=()=>{
+  if(look.mode=='lock'){look.mode=look.was||'auto';delete look.fix}
+  else{look.was=look.mode;look.mode=='off'&&(look.was='off');look.fix=look.was=='off'?{g:[1,1,1],lo:0,G:1,hi:1}:{g:scene.g.map(r3),lo:Math.round(scene.lo*1e5)/1e5,G:r3(scene.G),hi:r3(scene.hi)};look.mode='lock'}
+  scene=fresh();saveLook();drawLooks();picking(false);note(look.mode=='lock'?'Locked. The colours stay exactly like this until you unlock them.':'Unlocked.');
+};
+$('cstamp').onclick=()=>{look.stamp=look.stamp?0:1;saveLook();drawLooks();note(look.stamp?'The date and time will be printed in the corner.':'No date and time in the picture.')};
+let sureReset=0;
+$('creset').onclick=()=>{
+  if(Date.now()-sureReset>4000){sureReset=Date.now();$('creset').textContent='Tap again to reset everything';setTimeout(()=>$('creset').textContent='Reset all colours',4000);return}
+  sureReset=0;$('creset').textContent='Reset all colours';look={...PLAIN,gain:[1,1,1],stamp:look.stamp};scene=fresh();saveLook();drawLooks();note('Colour is back to automatic.')};
+addEventListener('pagehide',()=>{if(lookTimer){clearTimeout(lookTimer);fetch('/look',{method:'POST',body:JSON.stringify(look),keepalive:true}).catch(()=>{})}});
 if(!U)$('cauto').disabled=$('cpick').disabled=true;
 
 // ---------- live tracking ----------
@@ -492,7 +570,7 @@ async function show(pic){ // always draws the newest picture and skips any it ha
       const i=await decode(p);
       if(c.width!=i.width||c.height!=i.height){c.width=ov.width=i.width;c.height=ov.height=i.height}
       if(pick||!lastImg.ok){lastImg.ok=1;if(lastImg.width!=i.width||lastImg.height!=i.height){lastImg.width=i.width;lastImg.height=i.height}lx.drawImage(i,0,0)}
-      x.drawImage(grade(i,scene),0,0);if(i.close)i.close();drawn=true;n++;say('');drawTracks();spot();
+      x.drawImage(grade(i,scene),0,0);stampOn(x,c.width,c.height,Date.now());if(i.close)i.close();drawn=true;n++;say('');drawTracks();spot();
     }catch(e){}
   }
   drawing=false;
@@ -540,7 +618,7 @@ async function single(){ // older glasses code: ask for one picture at a time
 (async()=>{let bad=0,was=false;for(;;){
   if(document.hidden){await sleep(300);continue}
   const ok=old?await single():await stream();
-  if(ok){bad=0;if(!was){was=true;loadInfo()}}
+  if(ok){bad=0;if(!was){was=true;loadInfo();post('/time?t='+Math.floor(Date.now()/1000))}}
   else{if(++bad>1){say('The glasses are offline. Check they are on and your hotspot is on. This reconnects by itself.');seq=0;was=false}await sleep(700)}
 }})();
 showPhone();loadInfo();drawLooks();loadLook();if(location.hash)go(location.hash.slice(1));

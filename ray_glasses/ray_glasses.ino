@@ -1,5 +1,5 @@
 /*
-  Ray glasses, version 8 (faster video, saved colours, online status)
+  Ray glasses, version 9 (date and time on saved files)
   Board: Waveshare ESP32-S3-CAM-OVxxxx
 
   BOOT button   press once         take a photo
@@ -45,6 +45,7 @@ const char *WIFI_PASSWORD = "changeme2026";  // change this, 8 characters or mor
 #include <NetworkClientSecure.h>
 #include <HTTPClient.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include "esp_camera.h"
 #include "esp_http_server.h"
 #include "driver/i2s_std.h"
@@ -636,6 +637,17 @@ esp_err_t onPhoto(httpd_req_t *r) {
   return e;
 }
 
+esp_err_t onTime(httpd_req_t *r) {  // the app also tells us the time, in case there is no internet
+  char v[16] = "";
+  getParam(r, "t", v, sizeof v);
+  time_t t = strtoul(v, nullptr, 10);
+  if (t > 1700000000 && time(nullptr) < 1700000000) {
+    timeval tv = {t, 0};
+    settimeofday(&tv, nullptr);
+  }
+  return httpd_resp_sendstr(r, "ok");
+}
+
 esp_err_t onCommand(httpd_req_t *r) {
   char v[16] = "";
   getParam(r, "do", v, sizeof v);
@@ -646,7 +658,7 @@ esp_err_t onCommand(httpd_req_t *r) {
 
 esp_err_t onInfo(httpd_req_t *r) {
   char b[420];
-  int n = snprintf(b, sizeof b, "{\"v\":8,\"cam\":%d,\"mic\":%d,\"store\":\"%s\",\"freeKB\":%u,\"set\":{", cameraId, micOk ? 1 : 0,
+  int n = snprintf(b, sizeof b, "{\"v\":9,\"cam\":%d,\"mic\":%d,\"store\":\"%s\",\"freeKB\":%u,\"set\":{", cameraId, micOk ? 1 : 0,
                    sdOk ? "card" : flashOk ? "flash" : "none",
                    (unsigned)(sdOk ? (SD_MMC.totalBytes() - SD_MMC.usedBytes()) / 1024 : flashOk ? FFat.freeBytes() / 1024 : 0));
   for (int i = 0; i < S_COUNT; i++) n += snprintf(b + n, sizeof b - n, "%s\"%s\":%d", i ? "," : "", settings[i].key, settings[i].value);
@@ -702,11 +714,11 @@ esp_err_t onList(httpd_req_t *r) {
     if (!d) continue;
     while (struct dirent *e = readdir(d)) {
       if (!ourFile(e->d_name) || !strcmp(e->d_name, clipName)) continue;
-      char path[64], line[96];
+      char path[64], line[120];
       struct stat st = {};
       snprintf(path, sizeof path, "%s/%.40s", folder, e->d_name);
       stat(path, &st);
-      snprintf(line, sizeof line, "%s{\"n\":\"%.40s\",\"s\":%u}", first ? "" : ",", e->d_name, (unsigned)st.st_size);
+      snprintf(line, sizeof line, "%s{\"n\":\"%.40s\",\"s\":%u,\"t\":%lld}", first ? "" : ",", e->d_name, (unsigned)st.st_size, (long long)st.st_mtime);
       first = false;
       httpd_resp_sendstr_chunk(r, line);
     }
@@ -813,6 +825,7 @@ void startServers() {
       {.uri = "/stream", .method = HTTP_GET, .handler = onStream, .user_ctx = nullptr},
       {.uri = "/look", .method = HTTP_GET, .handler = onGetLook, .user_ctx = nullptr},
       {.uri = "/look", .method = HTTP_POST, .handler = onSaveLook, .user_ctx = nullptr},
+      {.uri = "/time", .method = HTTP_POST, .handler = onTime, .user_ctx = nullptr},
       {.uri = "/info", .method = HTTP_GET, .handler = onInfo, .user_ctx = nullptr},
       {.uri = "/set", .method = HTTP_POST, .handler = onSet, .user_ctx = nullptr},
       {.uri = "/photo", .method = HTTP_GET, .handler = onPhoto, .user_ctx = nullptr},
@@ -859,6 +872,7 @@ void netTick() {
       WiFi.config(IPAddress(172, 20, 10, 10), gate, IPAddress(255, 255, 255, 240), gate);
     MDNS.end();
     if (MDNS.begin("rayglasses")) MDNS.addService("http", "tcp", 80);
+    configTime(0, 0, "pool.ntp.org", "time.google.com");  // sets the clock, so saved files know when they were taken
     Serial.printf("READY. On your phone open http://%s\n", WiFi.localIP().toString().c_str());
     return;
   }

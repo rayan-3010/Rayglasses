@@ -12,6 +12,7 @@ h1{font-size:32px;font-weight:650;letter-spacing:-.03em;margin-bottom:18px}
 img,video{width:100%;max-height:60vh;object-fit:contain;border-radius:20px;margin-bottom:18px;display:block}
 .key,.alt{display:block;width:100%;text-align:center;border-radius:16px;padding:18px;font:600 17px Inter,system-ui,sans-serif;text-decoration:none;color:#fff;cursor:pointer;margin-bottom:10px}
 .key{background:var(--deep);border:1px solid #2453e6}.alt{background:var(--card);border:1px solid var(--line)}
+.many{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:18px}.many>*{aspect-ratio:1;object-fit:cover;border-radius:14px;margin:0}
 #t{text-align:center;margin-top:8px}
 </style></head><body>
 <h1>Save to Photos</h1>
@@ -20,22 +21,25 @@ img,video{width:100%;max-height:60vh;object-fit:contain;border-radius:20px;margi
 <a id="alt" class="alt" hidden>Save to Files</a>
 <p id="t">Getting your capture</p>
 <script>
-const $=i=>document.getElementById(i);let file=null;
+const $=i=>document.getElementById(i);let files=null;
 addEventListener('message',e=>{
-  if(e.source!==window.opener||!e.data||!(e.data.buf instanceof ArrayBuffer)||file)return;
-  const video=/^video\//.test(e.data.type);
-  if(!video&&!/^image\//.test(e.data.type))return;
-  file=new File([e.data.buf],String(e.data.name).replace(/[^\w.-]/g,''),{type:e.data.type});
-  const u=URL.createObjectURL(file),m=document.createElement(video?'video':'img');
-  m.src=u;if(video){m.controls=true;m.playsInline=true}else m.alt='Your photo';$('box').append(m);
-  $('alt').href=u;$('alt').download=file.name;$('alt').hidden=false;
-  const can=navigator.canShare&&navigator.canShare({files:[file]});
-  $('go').hidden=!can;
-  $('t').textContent=can?'Tap Save to Photos, then choose '+(video?'Save Video':'Save Image')+' in the menu.':'This browser cannot save to Photos directly. Use Save to Files.';
+  if(e.source!==window.opener||!e.data||!Array.isArray(e.data.items)||files)return;
+  const got=e.data.items.filter(i=>i&&i.buf instanceof ArrayBuffer&&/^(video|image)\//.test(i.type));if(!got.length)return;
+  const seen=new Set();
+  files=got.map((i,n)=>{let name=String(i.name).replace(/[^\w.-]/g,'');if(seen.has(name))name=n+'-'+name;seen.add(name);return new File([i.buf],name,{type:i.type})});
+  const many=files.length>1;$('box').className=many?'many':'';
+  for(const f of files){
+    const video=f.type.startsWith('video'),u=URL.createObjectURL(f),m=document.createElement(video?'video':'img');
+    m.src=u+(video&&many?'#t=0.1':'');if(video){m.controls=!many;m.playsInline=true;m.muted=many}else m.alt='';$('box').append(m);
+    if(!many){$('alt').href=u;$('alt').download=f.name;$('alt').hidden=false}
+  }
+  const can=navigator.canShare&&navigator.canShare({files});
+  $('go').hidden=!can;$('go').textContent=many?'Save '+files.length+' to Photos':'Save to Photos';
+  $('t').textContent=can?'Tap the button, then choose '+(many?'Save '+files.length+' Items':files[0].type.startsWith('video')?'Save Video':'Save Image')+' in the menu.':'This browser cannot save to Photos directly.'+(many?' Save them one at a time instead.':' Use Save to Files.');
 });
 $('go').onclick=async()=>{
-  try{await navigator.share({files:[file]});$('t').textContent='Done. You can close this tab.'}
-  catch(e){if(e.name!='AbortError')$('t').textContent='That did not work. Try again, or use Save to Files.'}
+  try{await navigator.share({files});$('t').textContent='Done. You can close this tab.'}
+  catch(e){if(e.name!='AbortError')$('t').textContent='That did not work. '+(files.length>1?'Try fewer at a time.':'Try again, or use Save to Files.')}
 };
 if(window.opener)window.opener.postMessage({rayReady:1},'*');
 else $('t').textContent='Open this from the glasses app, using Save to Photos on a capture.';
