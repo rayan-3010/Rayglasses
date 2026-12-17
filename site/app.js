@@ -46,8 +46,11 @@ input[type=range]{width:100%;accent-color:var(--blue)}
 .choosing{padding-bottom:110px}.choosing .tile{opacity:.6}.choosing .tile[aria-pressed=true]{opacity:1;background:var(--card);border-color:var(--sky);box-shadow:0 0 0 2px var(--sky)}
 .choosing .tile[aria-pressed=true]::after{content:'';position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:50%;background:var(--blue) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 12.5l3.500 3.500L17 8.500'/%3E%3C/svg%3E")}
 #bar{position:fixed;left:0;right:0;bottom:calc(65px + env(safe-area-inset-bottom));z-index:3;background:rgba(0,0,0,.92);border-top:1px solid var(--line);padding:10px 16px}#bar p{text-align:center;max-width:none;margin-bottom:8px}#bar div{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:648px;margin:auto}
-#soon{aspect-ratio:4/3;display:flex;flex-direction:column;justify-content:flex-end;gap:6px;padding:22px;border:1px solid var(--line);border-radius:20px;background:linear-gradient(180deg,transparent 30%,#000 88%),repeating-conic-gradient(#0a2a94 0 25%,#061546 0 50%) 0 0/25% 33.334%}
-#soon h2{margin:0;font-size:24px}#soon p{color:#d2d2d7}
+#odds{position:absolute;left:10px;top:48px;bottom:10px;width:44px;border-radius:12px;overflow:hidden;background:rgba(0,0,0,.72);border:1px solid var(--line)}
+#oddsf{position:absolute;left:0;right:0;bottom:0;height:50%;background:var(--blue);transition:height .4s}
+#oddst{position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+#cmove{font-size:26px;line-height:1.2;font-weight:600;letter-spacing:-.02em;color:var(--text);min-height:32px;margin-top:14px}
+@media(prefers-reduced-motion:reduce){#oddsf{transition:none}}
 #viewer{position:fixed;inset:0;background:#000;z-index:5;overflow:auto;padding:calc(12px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom))}
 #viewer .in{max-width:680px;margin:auto}
 #media{margin-top:12px}#media>*{width:100%;max-height:62vh;object-fit:contain;display:block;border-radius:16px}
@@ -62,9 +65,9 @@ document.body.removeAttribute('style');
 document.body.innerHTML=`
 <header><h1 id="title">Live feed</h1><div id="st"><i id="dot"></i><span id="stt">Connecting</span></div></header>
 <main>
-<div id="view"><canvas id="c" width="800" height="600"></canvas><canvas id="ov" width="800" height="600"></canvas><div id="rec" hidden>0:00</div><div id="msg">Connecting to the glasses</div></div>
+<div id="view"><canvas id="c" width="800" height="600"></canvas><canvas id="ov" width="800" height="600"></canvas><div id="rec" hidden>0:00</div><div id="odds" role="img" hidden><div id="oddsf"></div><div id="oddst"></div></div><div id="msg">Connecting to the glasses</div></div>
 <section id="live">
-  <div class="four"><button class="main" id="bp">Take photo</button><button id="br">Record</button><button id="bt" aria-pressed="false">Track objects</button><button id="bl" aria-pressed="false">Listen</button></div>
+  <div class="four"><button class="main" id="bp">Take photo</button><button id="br">Record</button><button id="bt" aria-pressed="false">Track objects</button><button id="bl" aria-pressed="false">Listen</button><button id="bm" style="grid-column:1/3">Save the last minute</button></div>
 </section>
 <section id="colour" hidden>
   <div class="four"><button id="cauto" aria-pressed="false">Auto colour</button><button id="cpick" aria-pressed="false">Tap on white</button><button id="clock" aria-pressed="false">Lock colours</button><button id="chold">Hold for original</button></div>
@@ -81,7 +84,11 @@ document.body.innerHTML=`
   <h2>On the glasses</h2><p id="ge">Looking</p><div class="grid" id="gg"></div>
   <button id="more" hidden style="width:100%;margin-top:12px">Show more</button>
 </section>
-<section id="chess" hidden><div id="soon"><h2>Coming soon</h2><p>Look at a chessboard through the glasses and hear the best move in your headphones.</p></div></section>
+<section id="chess" hidden>
+  <p id="cmove" role="status"></p><p id="cstat">Look at a chessboard through the glasses and hear the best move in your headphones.</p>
+  <div class="four"><button class="main" id="cgo">Start chess mode</button><button id="csay" disabled>Say it again</button><button id="cside" disabled>Playing White</button><button id="cagain" disabled>Read board again</button></div>
+  <p style="margin-top:12px">Keep this page open and your phone unlocked, or the moves stop.</p>
+</section>
 </main>
 <div id="bar" hidden><p id="bt2" role="status"></p><div><button id="ba">Select all</button><button id="bs" class="main">Save</button><button id="bd">Delete</button></div></div>
 <div id="viewer" hidden><div class="in"><button id="vx">Close</button><div id="media"></div><p id="vt" role="status" style="margin-top:12px"></p>
@@ -102,7 +109,7 @@ function go(t){
   if(!NAMES[t])return;tab=t;
   document.querySelectorAll('nav button').forEach(o=>o.dataset.t==t?o.setAttribute('aria-current','page'):o.removeAttribute('aria-current'));
   for(const k of['live','gallery','colour','chess'])$(k).hidden=k!=t;
-  $('colour2').hidden=t!='colour';$('view').hidden=$('note').hidden=t!='live'&&t!='colour';
+  $('colour2').hidden=t!='colour';$('view').hidden=$('note').hidden=t=='gallery';
   $('title').textContent=NAMES[t];scrollTo(0,0);picking(false);
   try{history.replaceState(null,'','#'+t)}catch(e){}
   if(choosing)choose(false);if(t=='gallery')loadGlasses();if(t=='colour')drawSets();
@@ -117,7 +124,10 @@ function wakeSound(){
     ac=new AC();dest=ac.createMediaStreamDestination();ear=ac.createGain();ear.gain.value=0;ear.connect(ac.destination);
   }
   if(ac.state!='running')ac.resume();
+  if(!voice&&window.speechSynthesis){voice=new SpeechSynthesisUtterance(' ');speechSynthesis.speak(voice)} // iPhones only talk later if the first words follow a tap
 }
+let voice=null; // kept here, because Safari forgets a voice nobody holds on to
+function speak(t){if(!window.speechSynthesis)return;speechSynthesis.cancel();voice=new SpeechSynthesisUtterance(t);voice.lang='en-GB';speechSynthesis.speak(voice)}
 addEventListener('touchend',wakeSound,true);addEventListener('click',wakeSound,true);
 function sound(pcm){
   if(!pcm.length)return;heard=Date.now();
@@ -157,12 +167,12 @@ async function showPhone(){
   all.sort((a,b)=>b.id-a.id);links.splice(0).forEach(u=>URL.revokeObjectURL(u));
   $('pe').hidden=!!all.length;
   $('pg').replaceChildren(...all.map(i=>{
-    const u=URL.createObjectURL(new Blob([i.buf],{type:i.type}));links.push(u);
+    const raw=i.kind=='moment',u=URL.createObjectURL(new Blob([raw?i.pics[i.pics.length>>1]:i.buf],{type:i.type}));links.push(u);
     const b=document.createElement('button');b.className='tile';
     const m=document.createElement(i.kind=='video'?'video':'img');
     if(i.kind=='video'){m.muted=true;m.playsInline=true;m.preload='metadata';m.src=u+'#t=0.1';b.innerHTML='<span>Clip</span>';b.prepend(m);b.setAttribute('aria-label','Open clip')}
-    else{m.src=u;m.alt='';b.append(m);b.setAttribute('aria-label','Open photo')}
-    b.dataset.k='p'+i.id;b.what={phone:i};b.onclick=()=>tap(b.dataset.k,b.what,()=>openPhone(i));return b;
+    else{m.src=u;m.alt='';b.append(m);b.setAttribute('aria-label',raw?'Finish saving this clip':'Open photo');if(raw)b.insertAdjacentHTML('beforeend','<span>Tap to finish</span>')}
+    b.dataset.k='p'+i.id;b.what={phone:i};b.onclick=()=>tap(b.dataset.k,b.what,()=>raw?openMoment(i):openPhone(i));return b;
   }));
 }
 async function drop(i){const k=mem.indexOf(i);if(k>=0)mem.splice(k,1);else if(db)await store('readwrite',s=>s.delete(i.id));showPhone()}
@@ -251,9 +261,14 @@ async function convert(f,live,tell,show){ // live() turns false if the person ga
   if(f.s>2.5e8)throw new Error('big');
   const r=await fetch(FILES+'/?f='+f.n),rd=r.body.getReader(),all=new Uint8Array(f.s);let at=0;
   for(;;){const{done,value}=await rd.read();if(!live()){rd.cancel();return null}if(done)break;all.set(value.subarray(0,f.s-at),at);at+=value.length;tell('Copying '+Math.min(99,Math.round(at*100/f.s))+'%')}
-  const a=readAvi(all.buffer);if(!a.pics.length)throw new Error('empty');
-  const cv=document.createElement('canvas'),g=cv.getContext('2d'),first=await decode(a.pics[0]),tone=fresh(),t1=taken(f),began=t1?t1-a.pics.length*a.step*1000:0;
-  const paint=(im,i)=>{g.drawImage(grade(im,tone),0,0,cv.width,cv.height);stampOn(g,cv.width,cv.height,began&&began+i*a.step*1000)};
+  const a=readAvi(all.buffer),t1=taken(f);if(!a.pics.length)throw new Error('empty');
+  a.times=a.pics.map((_,i)=>i*a.step);a.end=a.pics.length*a.step;
+  return render(a,t1?t1-a.end*1000:0,f.n.replace(/\.avi$/i,''),live,tell,show);
+}
+// Plays pictures and sound once and records them as a normal video. a: pics, times (seconds), end, pcm
+async function render(a,began,name,live,tell,show){
+  const cv=document.createElement('canvas'),g=cv.getContext('2d'),first=await decode(a.pics[0]),tone=fresh();
+  const paint=(im,i)=>{g.drawImage(grade(im,tone),0,0,cv.width,cv.height);stampOn(g,cv.width,cv.height,began&&began+a.times[i]*1000)};
   cv.width=first.width;cv.height=first.height;paint(first,0);show(cv);tell('Playing it once to turn it into a normal video. Keep this open.');
   const type=videoType(),tracks=cv.captureStream(25).getVideoTracks(),parts=[];let src=null;
   if(ac&&a.pcm.length){
@@ -263,15 +278,15 @@ async function convert(f,live,tell,show){ // live() turns false if the person ga
   const rec=new MediaRecorder(new MediaStream(tracks),{mimeType:type,videoBitsPerSecond:5e6});
   rec.ondataavailable=e=>e.data.size&&parts.push(e.data);
   const ended=new Promise(ok=>rec.onstop=ok);rec.start(1000);if(src)src.start();
-  const t0=performance.now();let was=-1;
+  const t0=performance.now();let was=-1,i=0;
   while(live()){
-    const i=Math.floor((performance.now()-t0)/1000/a.step);if(i>=a.pics.length)break;
+    const t=(performance.now()-t0)/1000;if(t>=a.end)break;while(i+1<a.pics.length&&a.times[i+1]<=t)i++;
     if(i!=was){was=i;const im=await decode(a.pics[i]);paint(im,i);if(im.close)im.close()}
     await new Promise(requestAnimationFrame);
   }
   if(src)try{src.stop()}catch(e){}
   rec.stop();await ended;if(!live())return null;
-  return keep(new Blob(parts,{type}),'video',f.n.replace(/\.avi$/i,type=='video/mp4'?'.mp4':'.webm'));
+  return keep(new Blob(parts,{type}),'video',name+(type=='video/mp4'?'.mp4':'.webm'));
 }
 const clipError=e=>e.message=='big'?'This clip is too big for the phone. Read the memory card on a computer instead.':'Could not copy this clip. Stay close to the glasses and try again.';
 async function openClip(f){
@@ -297,12 +312,13 @@ $('ba').onclick=()=>{while(shown<files.length)moreGlasses();ready=null;const all
 $('bs').onclick=async()=>{
   if(ready){const go=ready;toPhotos(go,t=>$('bt2').textContent=t);return}
   const list=[...chosen.values()],mine=++batch;
-  if(list.every(w=>w.phone))return toPhotos(list.map(w=>w.phone),t=>$('bt2').textContent=t);
+  if(list.every(w=>w.phone&&w.phone.kind!='moment'))return toPhotos(list.map(w=>w.phone),t=>$('bt2').textContent=t);
   wakeSound();$('bs').disabled=$('bd').disabled=$('ba').disabled=true;const out=[];let lost=0,i=0;
   for(const w of list){
     i++;const tell=t=>{if(mine==batch)$('bt2').textContent=i+' of '+list.length+': '+t};
     try{
-      if(w.phone)out.push(w.phone);
+      if(w.phone&&w.phone.kind=='moment'){const v=await finish(w.phone,()=>mine==batch,tell,()=>{});if(v)out.push(v);else if(mine==batch)lost++}
+      else if(w.phone)out.push(w.phone);
       else if(/\.avi$/i.test(w.file.n)){const v=await convert(w.file,()=>mine==batch,tell,()=>{});if(v)out.push(v)}
       else{tell('Copying');const b=await gradeBlob(await(await fetch(FILES+'/?f='+w.file.n)).blob(),taken(w.file));out.push({name:w.file.n,type:'image/jpeg',buf:await b.arrayBuffer()})}
     }catch(e){lost++}
@@ -338,6 +354,67 @@ function setRec(on){
   if(on==rec)return;rec=on;$('rec').hidden=!on;$('br').classList.toggle('stop',on);$('br').textContent=on?'Stop':'Record';
   if(on){t0=Date.now();startClip()}else{if(mr&&mr.state!='inactive')mr.stop();mr=null}
 }
+// ---------- save what just happened ----------
+// The last minute of pictures and sound always sits in the phone's memory, ready to keep.
+const KEEP=60000,KEEP_BYTES=9e7;let recent=[],recentBytes=0,saving=false;
+function remember(pic,pcm){
+  recent.push({t:performance.now(),pic,pcm});recentBytes+=pic.size+(pcm?pcm.byteLength:0);
+  while(recent[recent.length-1].t-recent[0].t>KEEP||recentBytes>KEEP_BYTES){const o=recent.shift();recentBytes-=o.pic.size+(o.pcm?o.pcm.byteLength:0)}
+}
+async function saveMoment(){
+  if(saving)return note('Still saving the last one.');
+  if(!recent.length){speak('Nothing to save yet');return note('Nothing to save yet.')}
+  saving=true;const had=recent,t0=had[0].t,end=(had[had.length-1].t-t0)/1000+.06;recent=[];recentBytes=0; // the next save starts after this one
+  const pcm=new Float32Array(Math.ceil(end*16000));let at=0;
+  for(const{t,pcm:s}of had)if(s){
+    const want=Math.floor((t-t0)*16)-s.length;if(want-at>4800)at=want; // the sound had a gap, so line it up with the picture again
+    for(let i=0;i<s.length&&at<pcm.length;i++)pcm[at++]=s[i]/32768;
+  }
+  try{
+    // Kept on the phone as it is first, which is quick, so locking the phone cannot lose it. Then it becomes a normal video.
+    const item={id:Date.now()+Math.random(),kind:'moment',name:'moment-'+stamp(),type:'image/jpeg',pics:await Promise.all(had.map(o=>o.pic.arrayBuffer())),times:had.map(o=>(o.t-t0)/1000),end,pcm};
+    await dbReady;let safe=true;try{if(!db)throw 0;await store('readwrite',s=>s.put(item))}catch(e){safe=false;mem.push(item)}
+    speak('Last '+(end>50?'minute':Math.round(end)+' seconds')+' saved');showPhone();
+    const v=await finish(item,()=>!document.hidden,()=>note('Turning it into a video. This takes as long as the clip.',true),()=>{});
+    note(v?'Clip saved in Gallery.':safe?'Open Gallery and tap the clip to finish it.':'Your phone is full. Open Gallery and finish the clip before closing this page.');
+  }catch(e){speak('It did not save');note('Could not turn it into a video. Open Gallery and tap the clip to try again.')}finally{saving=false}
+}
+async function finish(m,live,tell,show){
+  const v=await render({pics:m.pics.map(b=>new Blob([b],{type:'image/jpeg'})),times:m.times,end:m.end,pcm:m.pcm},m.id-m.end*1000,m.name,live,tell,show);
+  if(v)await drop(m);return v;
+}
+async function openMoment(m){
+  closeViewer();if(saving)return note('Still saving the last one.');
+  const job=vjob;wakeSound();openViewer(null,'Loading',null,async()=>{await drop(m);closeViewer()});
+  try{const v=await finish(m,()=>job==vjob,t=>$('vt').textContent=t,cv=>$('media').replaceChildren(cv));if(v)openPhone(v)}
+  catch(e){if(job==vjob)$('vt').textContent='Could not turn it into a video on this phone.'}
+}
+$('bm').onclick=()=>saveMoment();
+
+// ---------- chess ----------
+let chess=null,chessJob=0,sayMove='';
+async function chessMode(on){
+  const job=++chessJob;if(chess)chess.close();chess=null;sayMove='';
+  $('cgo').textContent=on?'Stop chess mode':'Start chess mode';$('cside').disabled=$('cagain').disabled=!on;$('csay').disabled=true;$('odds').hidden=true;$('cmove').textContent='';
+  ox.clearRect(0,0,ov.width,ov.height);if(!on)return $('cstat').textContent='Chess mode is off.';
+  if($('bt').getAttribute('aria-pressed')=='true')$('bt').click(); // the phone cannot run both at once
+  $('cstat').textContent='Loading chess mode.';
+  try{
+    const{Chess}=await import(BASE+'chess.js');if(job!=chessJob)return;
+    chess=new Chess(v=>{
+      if(job!=chessJob)return;$('cstat').textContent=v.status;$('cmove').textContent=v.move;
+      if(v.mine)$('cside').textContent='Playing '+(v.mine=='white'?'White':'Black');
+      $('odds').hidden=v.chance==null;if(v.chance!=null){const p=Math.round(v.chance);$('oddsf').style.height=p+'%';$('oddst').textContent=p+'%';$('odds').setAttribute('aria-label','Your chance of winning: '+p+' percent')}
+      if(v.speak){sayMove=v.speak;speak(v.speak)}$('csay').disabled=!sayMove;
+    });
+    await chess.open();
+  }catch(e){console.error(e);if(job==chessJob){await chessMode(false);$('cstat').textContent='Chess mode could not start. Check your signal and try again.'}}
+}
+$('cgo').onclick=()=>chessMode($('cgo').textContent.startsWith('Start'));
+$('csay').onclick=()=>speak(sayMove);
+$('cagain').onclick=()=>chess&&chess.again();
+$('cside').onclick=()=>chess&&chess.setSide(chess.mine=='white'?'black':'white');
+
 async function grabPhoto(){
   try{const r=await fetch('/photo',{cache:'no-store'});if(r.ok){await keep(await gradeBlob(await r.blob(),Date.now()),'img','photo-'+stamp()+'.jpg');note('Photo saved in Gallery.')}}catch(e){}
 }
@@ -505,7 +582,7 @@ let brain=null,brainUp=false,busy=false,tracks=[],nextId=1,seen=0,speed=0,box=nu
 const small=document.createElement('canvas');small.width=small.height=416;const sx=small.getContext('2d',{willReadFrequently:true});
 const COLOURS=['#7cb8ff','#ffb454','#7ee2a8','#ff8fa3','#d2a8ff','#ffe066'];
 $('bt').onclick=()=>{
-  const on=$('bt').getAttribute('aria-pressed')!='true';$('bt').setAttribute('aria-pressed',on);
+  const on=$('bt').getAttribute('aria-pressed')!='true';if(on&&chess)chessMode(false);$('bt').setAttribute('aria-pressed',on);
   if(!on){if(brain)brain.terminate();brain=null;brainUp=busy=false;tracks=[];ox.clearRect(0,0,ov.width,ov.height);return note('')}
   note('Loading the tracker. The first time downloads about 14 MB.',true);
   brain=new Worker(URL.createObjectURL(new Blob(['importScripts('+JSON.stringify(BASE+'ai1/worker.js')+')'],{type:'text/javascript'})));
@@ -535,7 +612,7 @@ function follow(found){
   for(const f of free)tracks.push({id:nextId++,name:f.name,to:f,at:{...f},hits:1,miss:0});
 }
 function drawTracks(){
-  ox.clearRect(0,0,ov.width,ov.height);if(!brainUp)return;
+  ox.clearRect(0,0,ov.width,ov.height);if(chess&&tab=='chess')chess.draw(ox);if(!brainUp)return;
   const s=ov.width/800;ox.lineWidth=3*s;ox.font='600 '+18*s+'px system-ui';ox.textBaseline='top';
   for(const t of tracks){
     if(t.hits<2||t.miss>2)continue;
@@ -546,7 +623,7 @@ function drawTracks(){
 }
 
 // ---------- live picture ----------
-let seq=0,apos=0,photo=-1,n=0,tf=performance.now(),bat=0,drawn=false,old=0;
+let seq=0,apos=0,photo=-1,moments=-1,pwr=0,n=0,tf=performance.now(),bat=0,drawn=false,old=0;
 async function decode(b){
   if(window.createImageBitmap)return createImageBitmap(b);
   const i=new Image(),u=URL.createObjectURL(b);i.src=u;await i.decode();URL.revokeObjectURL(u);return i;
@@ -554,6 +631,8 @@ async function decode(b){
 function state(h){
   const s=(h||'').split(',').map(Number);if(s.length<7)return;
   seq=s[0];if(photo>=0&&s[2]!=photo&&s[2])grabPhoto();photo=s[2];bat=s[5];if(drawn)setRec(!!s[1]);
+  if(s[3]!=pwr){pwr=s[3];const on=$('cgo').textContent.startsWith('Start');if(on)go('chess');chessMode(on)} // PWR pressed on the glasses
+  if(s.length>7){if(moments>=0&&s[7]>moments)saveMoment();moments=s[7]} // BOOT held on the glasses
 }
 setInterval(()=>{
   const now=performance.now(),fps=Math.round(n*1000/(now-tf));speed=Math.round(seen*1000/(now-tf));n=seen=0;tf=now;
@@ -570,7 +649,7 @@ async function show(pic){ // always draws the newest picture and skips any it ha
       const i=await decode(p);
       if(c.width!=i.width||c.height!=i.height){c.width=ov.width=i.width;c.height=ov.height=i.height}
       if(pick||!lastImg.ok){lastImg.ok=1;if(lastImg.width!=i.width||lastImg.height!=i.height){lastImg.width=i.width;lastImg.height=i.height}lx.drawImage(i,0,0)}
-      x.drawImage(grade(i,scene),0,0);stampOn(x,c.width,c.height,Date.now());if(i.close)i.close();drawn=true;n++;say('');drawTracks();spot();
+      const fixed=grade(i,scene);x.drawImage(fixed,0,0);if(chess)chess.frame(fixed);stampOn(x,c.width,c.height,Date.now());if(i.close)i.close();drawn=true;n++;say('');drawTracks();spot();
     }catch(e){}
   }
   drawing=false;
@@ -593,8 +672,8 @@ async function stream(){ // one long download carrying every picture and all the
         if(p>6e5||s>64000||t>200)throw new Error('lost place');
         if(n1-n0<12+t+p+s)break;
         const at=n0+12;state(LATIN.decode(b.subarray(at,at+t)));
-        show(new Blob([b.slice(at+t,at+t+p)],{type:'image/jpeg'}));
-        if(s)sound(new Int16Array(b.slice(at+t+p,at+t+p+s).buffer));
+        const pic=new Blob([b.slice(at+t,at+t+p)],{type:'image/jpeg'}),pcm=s?new Int16Array(b.slice(at+t+p,at+t+p+s).buffer):null;
+        show(pic);remember(pic,pcm);if(pcm)sound(pcm);
         n0=at+t+p+s;alive=Date.now();got++;
       }
       if(n0==n1)n0=n1=0;

@@ -1,22 +1,28 @@
 /*
-  Ray glasses, version 9 (date and time on saved files)
+  Ray glasses, version 10 (chess mode, save the last minute, joins your hotspot whenever it appears)
   Board: Waveshare ESP32-S3-CAM-OVxxxx
 
   BOOT button   press once         take a photo
                 press twice fast   start / stop recording (light blinks while recording)
                                    5 quick flashes = nowhere to save it, so it did not start
-  PWR button    press once         chess mode on / off (placeholder for now)
+                hold 2 seconds     save the last minute (2 quick flashes). Needs the app open on your phone
+  PWR button    press once         chess mode on / off in the app
                 hold 2 seconds     power off (battery only)
 
   On your iPhone: turn on Personal Hotspot and Maximise Compatibility, switch the glasses on,
   then open https://rayglasses.netlify.app and tap Open glasses.
   If the hotspot is not found within 40 seconds, the glasses make their own Wi-Fi instead:
   join it and open http://192.168.4.1
+  They keep looking for your hotspot, so you can go out without it and turn it on later to copy your photos.
 */
 
 // ---------------- things you can change ----------------
 const char *HOTSPOT_NAME = "Rayan";          // your phone's name, exactly, including capitals
+#if __has_include("secrets.h")
+#include "secrets.h"  // your real password lives here. This file never goes on GitHub
+#else
 const char *HOTSPOT_PASSWORD = "put-hotspot-password-here";
+#endif
 
 // Backup Wi-Fi the glasses make themselves when your hotspot is off
 const char *WIFI_NAME = "RayGlasses";
@@ -72,7 +78,7 @@ uint8_t *frameBuf, *sendBuf, *photoBuf, *chunkBuf;
 size_t frameLen = 0, photoLen = 0;
 SemaphoreHandle_t frameLock, photoLock;
 
-volatile uint32_t frameSeq = 0, photoCount = 0;
+volatile uint32_t frameSeq = 0, photoCount = 0, momentCount = 0;
 volatile bool cameraOk = false, sdOk = false, flashOk = false, micOk = false, chessMode = false;
 volatile uint32_t lastViewer = 0, flashes = 0;
 volatile bool wantPhoto = false, wantRecord = false, recording = false;
@@ -466,8 +472,8 @@ NetState net = JOINING;
 bool everJoined = false;
 
 void addState(httpd_req_t *r, char *buf, size_t n, uint32_t seq) {
-  snprintf(buf, n, "%u,%d,%u,%d,%d,%d,%d", (unsigned)seq, recording ? 1 : 0, (unsigned)photoCount,
-           chessMode ? 1 : 0, sdOk ? 1 : 0, (int)batteryMv, sdOk ? 1 : flashOk ? 2 : 0);
+  snprintf(buf, n, "%u,%d,%u,%d,%d,%d,%d,%u", (unsigned)seq, recording ? 1 : 0, (unsigned)photoCount,
+           chessMode ? 1 : 0, sdOk ? 1 : 0, (int)batteryMv, sdOk ? 1 : flashOk ? 2 : 0, (unsigned)momentCount);
   httpd_resp_set_hdr(r, "X-State", buf);
   httpd_resp_set_hdr(r, "Cache-Control", "no-store");
 }
@@ -563,8 +569,8 @@ void streamTask(void *) {
       if (soundAt - soundFrom > 16000) soundFrom = soundAt;
       uint32_t snd = copySound((int16_t *)(streamBuf + HEAD + pic + pad), soundFrom, 16000) * 2;
       char state[64];
-      uint32_t st = snprintf(state, sizeof state, "%u,%d,%u,%d,%d,%d,%d", (unsigned)seen, recording ? 1 : 0, (unsigned)photoCount,
-                             chessMode ? 1 : 0, sdOk ? 1 : 0, (int)batteryMv, sdOk ? 1 : flashOk ? 2 : 0);
+      uint32_t st = snprintf(state, sizeof state, "%u,%d,%u,%d,%d,%d,%d,%u", (unsigned)seen, recording ? 1 : 0, (unsigned)photoCount,
+                             chessMode ? 1 : 0, sdOk ? 1 : 0, (int)batteryMv, sdOk ? 1 : flashOk ? 2 : 0, (unsigned)momentCount);
       uint32_t sizes[3] = {pic + pad, snd, st};
       uint8_t *start = streamBuf + HEAD - st - 12;  // everything goes out in one go
       memcpy(start, sizes, 12);
@@ -658,7 +664,7 @@ esp_err_t onCommand(httpd_req_t *r) {
 
 esp_err_t onInfo(httpd_req_t *r) {
   char b[420];
-  int n = snprintf(b, sizeof b, "{\"v\":9,\"cam\":%d,\"mic\":%d,\"store\":\"%s\",\"freeKB\":%u,\"set\":{", cameraId, micOk ? 1 : 0,
+  int n = snprintf(b, sizeof b, "{\"v\":10,\"cam\":%d,\"mic\":%d,\"store\":\"%s\",\"freeKB\":%u,\"set\":{", cameraId, micOk ? 1 : 0,
                    sdOk ? "card" : flashOk ? "flash" : "none",
                    (unsigned)(sdOk ? (SD_MMC.totalBytes() - SD_MMC.usedBytes()) / 1024 : flashOk ? FFat.freeBytes() / 1024 : 0));
   for (int i = 0; i < S_COUNT; i++) n += snprintf(b + n, sizeof b - n, "%s\"%s\":%d", i ? "," : "", settings[i].key, settings[i].value);
@@ -861,9 +867,21 @@ void startNetwork() {
 
 // Runs all the time in the background, so the buttons work even with no phone around.
 void netTick() {
-  if (net == OWN_WIFI) return;
+  if (net == OWN_WIFI && WiFi.status() != WL_CONNECTED) {
+    // Look for the hotspot every 30 seconds, but never while a phone is using our own Wi-Fi
+    if (millis() - lastTry > 30000 && WiFi.softAPgetStationNum() == 0) {
+      lastTry = millis();
+      WiFi.mode(WIFI_AP_STA);
+      WiFi.begin(HOTSPOT_NAME, HOTSPOT_PASSWORD);
+    }
+    return;
+  }
   if (WiFi.status() == WL_CONNECTED) {
     if (net == JOINED) return;
+    if (net == OWN_WIFI) {  // the hotspot appeared, so our own Wi-Fi is not needed any more
+      WiFi.mode(WIFI_STA);
+      WiFi.setSleep(false);
+    }
     net = JOINED;
     everJoined = true;
     IPAddress gate = WiFi.gatewayIP();
@@ -882,6 +900,7 @@ void netTick() {
   }
   if (!everJoined && millis() - netStart > 40000) {
     net = OWN_WIFI;
+    lastTry = millis();
     WiFi.disconnect();
     WiFi.mode(WIFI_AP);
     if (!WiFi.softAP(WIFI_NAME, WIFI_PASSWORD)) Serial.println("Wi-Fi failed. Is the password 8 characters or more?");
@@ -995,6 +1014,11 @@ void loop() {
   int b = boot.check(true);
   if (b == 1) wantPhoto = true;
   if (b == 2) wantRecord = !wantRecord;
+  if (b == 3) {  // the last minute is kept in the app, so it has to be open
+    bool watching = lastViewer && millis() - lastViewer < 3000;
+    if (watching) momentCount = momentCount + 1;
+    flashes = watching ? 2 : 5;
+  }
 
   int p = pwr.check(false);
   if (p == 1) {

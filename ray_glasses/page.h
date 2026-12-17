@@ -6,7 +6,8 @@ const char LOADER[] = R"HTML(<!DOCTYPE html>
 <title>Ray glasses</title></head>
 <body style="background:#000;color:#f5f5f7;font:600 20px system-ui;padding:32px 20px">Opening your glasses
 <script>const basic=()=>{if(!window.RAY_APP)location.replace('/basic')};setTimeout(basic,7000)</script>
-<script async src="https://rayglasses.netlify.app/app.js" onerror="basic()"></script>
+<script>const t=location.search.match(/^\?preview=(\d+)$/),a=document.createElement('script');a.onerror=basic; // ?preview=3 tries the test version from pull request 3
+a.src='https://'+(t?'deploy-preview-'+t[1]+'--':'')+'rayglasses.netlify.app/app.js';document.head.append(a)</script>
 </body></html>)HTML";
 
 const char PAGE[] = R"HTML(<!DOCTYPE html>
@@ -38,7 +39,7 @@ a{color:#7cb8ff}
 <header><h1>Ray glasses</h1><div id="st">Connecting</div></header>
 <div id="view"><canvas id="c" width="800" height="600"></canvas><div id="rec" hidden>0:00</div><div id="msg">Connecting to the glasses</div></div>
 <div class="row"><button id="bp">Take photo</button><button id="br">Record</button></div>
-<p id="chess" hidden>Chess mode is on. It does nothing yet, that is the next build.</p>
+<p id="chess" hidden>Chess mode only works in the full app, which needs mobile signal.</p>
 <h2>Captures</h2>
 <p id="empty">Photos and clips show up here. Save them before you close this page.</p>
 <div id="caps"></div>
