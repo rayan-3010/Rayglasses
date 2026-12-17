@@ -4,7 +4,7 @@
 const char LOADER[] = R"HTML(<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Ray glasses</title></head>
-<body style="background:#d5d9db;color:#171b1a;font:600 20px system-ui;padding:32px 20px">Opening your glasses
+<body style="background:#000;color:#f5f5f7;font:600 20px system-ui;padding:32px 20px">Opening your glasses
 <script>const basic=()=>{if(!window.RAY_APP)location.replace('/basic')};setTimeout(basic,7000)</script>
 <script async src="https://rayglasses.netlify.app/app.js" onerror="basic()"></script>
 </body></html>)HTML";

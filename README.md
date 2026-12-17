@@ -8,4 +8,4 @@ Camera glasses built on a Waveshare ESP32-S3-CAM-OVxxxx.
 Never commit your real hotspot password. Keep the placeholder in this repo and change it only in the copy on your laptop.
 
 `site/ai1/` holds YOLOX nano (Megvii, Apache 2.0) and ONNX Runtime Web (Microsoft, MIT).
-`site/familjen.woff2` is Familjen Grotesk (SIL Open Font License).
+`site/inter.woff2` is Inter (SIL Open Font License).

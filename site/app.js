@@ -7,80 +7,79 @@ const FILES='http://'+location.hostname+':'+(window.SDPORT||81);
 
 const style=document.createElement('style');
 style.textContent=`
-@font-face{font-family:Familjen;src:url(${BASE}familjen.woff2) format('woff2');font-weight:400 700;font-display:swap}
-:root{--foil:#d5d9db;--pale:#e9ecec;--board:#171b1a;--grey:#4a5352;--ribbon:#f0a51e;--wire:#c4251c}
+@font-face{font-family:Inter;src:url(${BASE}inter.woff2) format('woff2');font-weight:100 900;font-display:swap}
+:root{--card:#0d0f13;--line:#20242c;--text:#f5f5f7;--grey:#a1a1a6;--blue:#0a43ff;--sky:#5ac8fa;--deep:linear-gradient(145deg,#0f3bd6 0%,#0a2a94 45%,#061546 100%)}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
-html{background:var(--foil)}
-body{background:var(--foil);color:var(--board);font:400 17px/1.45 Familjen,system-ui,sans-serif;padding:env(safe-area-inset-top) 16px calc(96px + env(safe-area-inset-bottom));max-width:680px;margin:auto}
-header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:16px 4px 12px}
-h1{font-size:30px;line-height:1.1;font-weight:700;letter-spacing:-.02em}
-h2{font-size:21px;line-height:1.2;font-weight:700;letter-spacing:-.01em;margin:32px 4px 12px}
-#st{font-size:15px;color:var(--grey);text-align:right;font-variant-numeric:tabular-nums}
-p{color:var(--grey);font-size:16px;max-width:60ch}
-/* the live picture sits in a lens: tight at the brow, round at the cheek */
-#view{position:relative;background:var(--board);border:7px solid var(--board);border-radius:26px 26px 64px 64px/26px 26px 72px 72px;overflow:hidden}
+html{background:radial-gradient(min(90vw,900px) 420px at 70% 0,#0a1f5c66,transparent) no-repeat #000;color-scheme:dark}
+body{color:var(--text);font:400 16px/1.5 Inter,system-ui,sans-serif;padding:env(safe-area-inset-top) 16px calc(100px + env(safe-area-inset-bottom));max-width:680px;margin:auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 0 14px}
+h1{font-size:28px;line-height:1.1;font-weight:650;letter-spacing:-.03em}
+h2{font-size:19px;line-height:1.25;font-weight:600;letter-spacing:-.02em;margin:30px 0 12px}
+#st{font-size:13px;color:var(--grey);text-align:right;font-variant-numeric:tabular-nums}
+p{color:var(--grey);font-size:15px;max-width:60ch}
+#view{position:relative;background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden}
 #view canvas{display:block;width:100%;height:auto}#ov{position:absolute;inset:0;height:100%!important;pointer-events:none}
-#rec{position:absolute;top:12px;left:14px;background:var(--wire);color:#fff;border-radius:99px;padding:3px 12px;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
-#msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:32px;background:rgba(23,27,26,.78);color:#fff}
-button,select{font:600 17px Familjen,system-ui,sans-serif;color:var(--board);background:var(--pale);border:0;border-radius:10px;min-height:48px;padding:0 14px}
-button{cursor:pointer}button:active{transform:translateY(1px)}button:disabled{opacity:.45}
-button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--board);outline-offset:3px}
+#view.pick{border-color:var(--sky);box-shadow:0 0 0 2px var(--sky);cursor:crosshair}
+#rec{position:absolute;top:12px;left:12px;background:#d92d20;color:#fff;border-radius:99px;padding:3px 11px;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+#msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:28px;background:rgba(0,0,0,.72)}
+button,select{font:550 16px Inter,system-ui,sans-serif;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:16px;min-height:48px;padding:0 14px}
+button{cursor:pointer;touch-action:manipulation}button:active{filter:brightness(1.25)}button:disabled{opacity:.45}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+.four{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:64px;gap:10px;margin-top:12px}
 .row{display:flex;gap:10px;margin-top:12px}.row>*{flex:1}
-.main{background:var(--ribbon)}
-/* capture controls: one board, two keys */
-.deck{background:var(--board);border-radius:99px;padding:7px;gap:7px;margin-top:16px}
-.deck button{min-height:62px;border-radius:99px;font-size:19px;font-weight:700}
-#br{background:none;color:#fff}
-#br::before{content:'';display:inline-block;width:14px;height:14px;border-radius:50%;background:#ff5347;margin-right:10px}
-#br.stop{background:var(--wire)}#br.stop::before{border-radius:2px;background:#fff}
-.chip{background:none;box-shadow:inset 0 0 0 2px var(--grey)}
-.chip[aria-pressed=true]{background:var(--board);color:#fff;box-shadow:none}
-#note{margin:14px 4px 0;min-height:24px}
-.set{display:grid;grid-template-columns:108px 1fr 30px;align-items:center;gap:12px;min-height:50px;padding:0 4px;font-size:17px}
-.set output{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
-.set select{grid-column:2/4;min-height:44px;width:100%}
-input[type=range]{width:100%;accent-color:var(--board)}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
-.tile{position:relative;aspect-ratio:1;padding:0;overflow:hidden;border-radius:4px;min-height:0;font-size:14px}
+.main{background:var(--deep);border-color:#2453e6}
+#br::before{content:'';display:inline-block;width:12px;height:12px;border-radius:50%;background:#ff453a;margin-right:9px}
+#br.stop{background:#8f1d15;border-color:#d92d20}#br.stop::before{border-radius:2px;background:#fff}
+[aria-pressed=true]{background:var(--deep);border-color:#2453e6}
+#note{margin-top:12px;min-height:23px}
+.set{display:grid;grid-template-columns:104px 1fr 34px;align-items:center;gap:12px;min-height:48px;font-size:15px}
+.set output{text-align:right;color:var(--grey);font-variant-numeric:tabular-nums}
+.set select{grid-column:2/4;min-height:44px;width:100%;border-radius:12px;font-size:16px}
+input[type=range]{width:100%;accent-color:var(--blue)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tile{position:relative;aspect-ratio:1;padding:0;overflow:hidden;border-radius:14px;min-height:0;font-size:13px}
 .tile img,.tile video{width:100%;height:100%;object-fit:cover;display:block}
-.tile span{position:absolute;left:6px;bottom:6px;background:var(--board);color:#fff;border-radius:99px;padding:1px 9px;font-weight:600}
-#gallery h2:first-child{margin-top:8px}
-#chess p{margin:0 4px}
-#board{width:100%;max-width:420px;aspect-ratio:4/3;border:7px solid var(--board);border-radius:26px 26px 64px 64px/26px 26px 72px 72px;background:repeating-conic-gradient(var(--board) 0 25%,var(--pale) 0 50%) 0 0/25% 33.334%;margin-bottom:22px}
-#viewer{position:fixed;inset:0;background:var(--board);color:#fff;z-index:5;overflow:auto;padding:calc(12px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom))}
-#viewer .in{max-width:680px;margin:auto}#viewer p{color:#c3c9c8}
-#viewer button:not(.main){background:#343b39;color:#fff}#viewer button:focus-visible{outline-color:#fff}
-#media{margin-top:12px}#media>*{width:100%;max-height:62vh;object-fit:contain;display:block;background:#000}
-nav{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:6px;background:var(--pale);padding:8px 16px calc(8px + env(safe-area-inset-bottom));z-index:3}
-nav button{flex:1;max-width:220px;background:none;border-radius:99px;color:var(--grey)}
-nav button[aria-current=page]{color:#fff;background:var(--board)}
+.tile span{position:absolute;left:7px;bottom:7px;background:rgba(0,0,0,.72);border-radius:99px;padding:1px 9px}
+#gallery h2:first-child{margin-top:4px}
+#soon{aspect-ratio:4/3;display:flex;flex-direction:column;justify-content:flex-end;gap:6px;padding:22px;border:1px solid var(--line);border-radius:20px;background:linear-gradient(180deg,transparent 30%,#000 88%),repeating-conic-gradient(#0a2a94 0 25%,#061546 0 50%) 0 0/25% 33.334%}
+#soon h2{margin:0;font-size:24px}#soon p{color:#d2d2d7}
+#viewer{position:fixed;inset:0;background:#000;z-index:5;overflow:auto;padding:calc(12px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom))}
+#viewer .in{max-width:680px;margin:auto}
+#media{margin-top:12px}#media>*{width:100%;max-height:62vh;object-fit:contain;display:block;border-radius:16px}
+nav{position:fixed;left:0;right:0;bottom:0;background:rgba(0,0,0,.86);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-top:1px solid var(--line);padding:8px 16px calc(8px + env(safe-area-inset-bottom));z-index:3}
+nav div{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;max-width:648px;margin:auto}
+nav button{background:none;border-color:transparent;border-radius:12px;color:var(--grey);font-size:15px;padding:0}
+nav button[aria-current=page]{color:#fff;background:var(--blue)}
 `;
 document.head.append(style);
 document.title='Ray glasses';
 document.body.removeAttribute('style');
 document.body.innerHTML=`
-<header><h1 id="title">Live</h1><div id="st">Connecting</div></header>
+<header><h1 id="title">Live feed</h1><div id="st">Connecting</div></header>
 <main>
+<div id="view"><canvas id="c" width="800" height="600"></canvas><canvas id="ov" width="800" height="600"></canvas><div id="rec" hidden>0:00</div><div id="msg">Connecting to the glasses</div></div>
 <section id="live">
-  <div id="view"><canvas id="c" width="800" height="600"></canvas><canvas id="ov" width="800" height="600"></canvas><div id="rec" hidden>0:00</div><div id="msg">Connecting to the glasses</div></div>
-  <div class="row deck"><button class="main" id="bp">Take photo</button><button id="br">Record</button></div>
-  <div class="row"><button class="chip" id="bt" aria-pressed="false">Track</button><button class="chip" id="bl" aria-pressed="false">Listen</button><button class="chip" id="bs" aria-pressed="false">Picture</button></div>
-  <p id="note" role="status"></p>
-  <div id="pic" hidden><h2>Picture</h2><div id="sets"></div>
-    <div class="row"><button id="fix">Fix colours</button><button id="reset">Reset</button></div>
-    <p style="margin-top:10px">Fix colours: point the glasses at plain white paper so it fills the middle of the picture, then tap.</p></div>
+  <div class="four"><button class="main" id="bp">Take photo</button><button id="br">Record</button><button id="bt" aria-pressed="false">Track objects</button><button id="bl" aria-pressed="false">Listen</button></div>
+</section>
+<section id="colour" hidden>
+  <div class="four"><button id="cauto" aria-pressed="false">Auto colour</button><button id="cpick" aria-pressed="false">Tap on white</button><button id="chold">Hold for original</button><button id="creset">Reset</button></div>
+</section>
+<p id="note" role="status"></p>
+<section id="colour2" hidden>
+  <h2 style="margin-top:14px">Fine tune</h2><div id="looks"></div>
+  <h2>Camera</h2><p id="nocam">These need version 5 or newer on the glasses.</p><div id="sets"></div>
 </section>
 <section id="gallery" hidden>
   <h2>On this phone</h2><p id="pe">Photos and clips you take with this app open show up here.</p><div class="grid" id="pg"></div>
   <h2>On the glasses</h2><p id="ge">Looking</p><div class="grid" id="gg"></div>
   <button id="more" hidden style="width:100%;margin-top:12px">Show more</button>
 </section>
-<section id="chess" hidden><div id="board"></div><h2 style="margin-top:0">Coming next</h2><p>Look at a chessboard through the glasses and hear the best move in your headphones.</p></section>
+<section id="chess" hidden><div id="soon"><h2>Coming soon</h2><p>Look at a chessboard through the glasses and hear the best move in your headphones.</p></div></section>
 </main>
 <div id="viewer" hidden><div class="in"><button id="vx">Close</button><div id="media"></div><p id="vt" role="status" style="margin-top:12px"></p>
   <div class="row"><button class="main" id="vs">Save to Photos</button><button id="vd">Delete</button></div></div></div>
-<nav aria-label="Sections"><button data-t="live" aria-current="page">Live</button><button data-t="gallery">Gallery</button><button data-t="chess">Chess</button></nav>`;
+<nav aria-label="Sections"><div><button data-t="live" aria-current="page">Live</button><button data-t="gallery">Gallery</button><button data-t="colour">Colour</button><button data-t="chess">Chess</button></div></nav>`;
 
 const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d'),ov=$('ov'),ox=ov.getContext('2d');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -91,14 +90,17 @@ function note(t,keep){$('note').textContent=t||'';clearTimeout(noteTimer);if(t&&
 function say(t){$('msg').hidden=!t;if(t)$('msg').textContent=t}
 
 // ---------- sections ----------
-let tab='live';
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
-  tab=b.dataset.t;
-  document.querySelectorAll('nav button').forEach(o=>o===b?o.setAttribute('aria-current','page'):o.removeAttribute('aria-current'));
-  for(const t of['live','gallery','chess'])$(t).hidden=t!=tab;
-  $('title').textContent=b.textContent;scrollTo(0,0);
-  if(tab=='gallery')loadGlasses();
-});
+let tab='live';const NAMES={live:'Live feed',gallery:'Gallery',colour:'Colour',chess:'Chess mode'};
+function go(t){
+  if(!NAMES[t])return;tab=t;
+  document.querySelectorAll('nav button').forEach(o=>o.dataset.t==t?o.setAttribute('aria-current','page'):o.removeAttribute('aria-current'));
+  for(const k of['live','gallery','colour','chess'])$(k).hidden=k!=t;
+  $('colour2').hidden=t!='colour';$('view').hidden=$('note').hidden=t!='live'&&t!='colour';
+  $('title').textContent=NAMES[t];scrollTo(0,0);picking(false);
+  try{history.replaceState(null,'','#'+t)}catch(e){}
+  if(t=='gallery')loadGlasses();if(t=='colour')drawSets();
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.t));
 
 // ---------- sound ----------
 let ac=null,dest,ear,playAt=0,heard=0;
@@ -214,7 +216,7 @@ async function remove(f){
 async function openShot(f){
   closeViewer();const job=vjob;openViewer(null,'Loading');
   try{
-    const b=await(await fetch(FILES+'/?f='+f.n)).blob();if(job!=vjob)return;
+    const b=await gradeBlob(await(await fetch(FILES+'/?f='+f.n)).blob());if(job!=vjob)return;
     const item={name:f.n,type:'image/jpeg',buf:await b.arrayBuffer()};vurl=URL.createObjectURL(b);
     const m=new Image();m.src=vurl;m.alt='Photo from the glasses';
     openViewer(m,'',()=>toPhotos(item),()=>remove(f));
@@ -246,7 +248,7 @@ async function openClip(f){
     for(;;){const{done,value}=await rd.read();if(job!=vjob){rd.cancel();return}if(done)break;all.set(value.subarray(0,f.s-at),at);at+=value.length;$('vt').textContent='Copying '+Math.min(99,Math.round(at*100/f.s))+'%'}
     const a=readAvi(all.buffer);if(!a.pics.length)throw new Error('empty');
     const cv=document.createElement('canvas'),g=cv.getContext('2d'),first=await decode(a.pics[0]);
-    cv.width=first.width;cv.height=first.height;g.drawImage(first,0,0);
+    cv.width=first.width;cv.height=first.height;const tone=fresh();g.drawImage(grade(first,tone),0,0);
     $('media').replaceChildren(cv);$('vt').textContent='Playing it once to turn it into a normal video. Keep this open.';
     const type=videoType(),tracks=cv.captureStream(25).getVideoTracks(),parts=[];let src=null;
     if(ac&&a.pcm.length){
@@ -259,7 +261,7 @@ async function openClip(f){
     const t0=performance.now();let last=-1;
     while(job==vjob){
       const i=Math.floor((performance.now()-t0)/1000/a.step);if(i>=a.pics.length)break;
-      if(i!=last){last=i;const im=await decode(a.pics[i]);g.drawImage(im,0,0,cv.width,cv.height);if(im.close)im.close()}
+      if(i!=last){last=i;const im=await decode(a.pics[i]);g.drawImage(grade(im,tone),0,0,cv.width,cv.height);if(im.close)im.close()}
       await new Promise(requestAnimationFrame);
     }
     if(src)try{src.stop()}catch(e){}
@@ -290,49 +292,107 @@ function setRec(on){
   if(on){t0=Date.now();startClip()}else{if(mr&&mr.state!='inactive')mr.stop();mr=null}
 }
 async function grabPhoto(){
-  try{const r=await fetch('/photo',{cache:'no-store'});if(r.ok){await keep(await r.blob(),'img','photo-'+stamp()+'.jpg');note('Photo saved in Gallery.')}}catch(e){}
+  try{const r=await fetch('/photo',{cache:'no-store'});if(r.ok){await keep(await gradeBlob(await r.blob()),'img','photo-'+stamp()+'.jpg');note('Photo saved in Gallery.')}}catch(e){}
 }
 
-// ---------- picture settings ----------
-const SETS=[['size','Size',['Smooth, 800 x 600','Sharper, 1024 x 768','HD, 1280 x 720 (slower)']],['wb','Light',['Automatic','Sunny','Cloudy','Office','Home','Fixed by you']],
-  ['br','Brightness',-3,3],['ae','Exposure',-5,5],['ct','Contrast',-3,3],['sa','Colour',-4,4],['sh','Sharpness',-3,3],['flip','Upside down',['Normal','Flipped']],['mirror','Mirror',['Normal','Mirrored']]];
-const DEF={size:0,wb:0,br:0,ae:0,ct:0,sa:1,sh:1,flip:0,mirror:0,q:10};
+// ---------- camera settings (kept on the glasses) ----------
+const SETS=[['size','Size',['Smooth, 800 x 600','Sharper, 1024 x 768','HD, 1280 x 720 (slower)']],['wb','Light',['Automatic','Sunny','Cloudy','Office','Home']],
+  ['ae','Exposure',-5,5],['sh','Sharpness',-3,3],['flip','Upside down',['Normal','Flipped']],['mirror','Mirror',['Normal','Mirrored']]];
 let info=null;
 const set=(k,v)=>{if(info)info.set[k]=v;return post('/set?k='+k+'&v='+v)};
 async function loadInfo(){try{const r=await fetch('/info',{cache:'no-store'});info=r.ok?await r.json():null}catch(e){info=null}return info}
-function drawSets(){
-  $('sets').replaceChildren(...SETS.map(([k,label,a,b])=>{
-    const l=document.createElement('label');l.className='set';l.append(label);
-    if(Array.isArray(a)){const s=document.createElement('select');a.forEach((t,i)=>s.add(new Option(t,i)));s.value=info.set[k];s.onchange=()=>{if(rec&&k=='size')note('The size changes after this recording.');set(k,+s.value)};l.append(s)}
-    else{const i=document.createElement('input'),o=document.createElement('output');i.type='range';i.min=a;i.max=b;i.value=o.value=info.set[k];i.oninput=()=>o.value=i.value;i.onchange=()=>set(k,+i.value);l.append(i,o)}
-    return l;
-  }));
+function control([k,label,a,b],get,put){
+  const l=document.createElement('label');l.className='set';l.append(label);
+  if(Array.isArray(a)){const s=document.createElement('select');a.forEach((t,i)=>s.add(new Option(t,i)));s.value=get(k);s.onchange=()=>put(k,+s.value);l.append(s)}
+  else{const i=document.createElement('input'),o=document.createElement('output');i.type='range';i.min=a;i.max=b;i.value=o.value=get(k);i.oninput=()=>{o.value=i.value;put(k,+i.value,true)};i.onchange=()=>put(k,+i.value);l.append(i,o)}
+  return l;
 }
-$('bs').onclick=async()=>{
-  const on=$('pic').hidden;
-  if(on&&!await loadInfo())return note('Picture settings need the new glasses code on the glasses.');
-  if(on)drawSets();$('pic').hidden=!on;$('bs').setAttribute('aria-pressed',on);
-};
-$('reset').onclick=async()=>{for(const k in DEF)await set(k,DEF[k]);drawSets();note('Picture settings are back to normal.')};
-// Measures the middle of the picture and nudges red, green and blue until white paper looks grey.
-$('fix').onclick=async()=>{
-  if(info.cam!=0x5640&&info.cam!=0x3660)return note('This camera does not support it. Try the Light setting instead.');
-  if(rec)return note('Stop recording first.');
-  $('fix').disabled=true;let g=[1.6,1,1.6],m;
-  const apply=async()=>{const lo=Math.min(...g);g=g.map(v=>Math.min(3.99,v/lo));for(const[i,k]of['r','g','b'].entries())await set(k,Math.round(g[i]*1024));await set('wb',5)};
-  const cv=document.createElement('canvas');cv.width=cv.height=32;const q=cv.getContext('2d',{willReadFrequently:true});
-  for(let n=0;n<8;n++){
-    note('Fixing colours, hold still. '+(n+1)+' of 8',true);await apply();await sleep(900);
-    q.drawImage(c,c.width*.4,c.height*.4,c.width*.2,c.height*.2,0,0,32,32);
-    const d=q.getImageData(0,0,32,32).data;m=[0,0,0];for(let i=0;i<d.length;i+=4)for(let j=0;j<3;j++)m[j]+=d[i+j]/1024;
-    const a=(m[0]+m[1]+m[2])/3;if(a<25||a>245)break;
-    g=g.map((v,i)=>v*Math.pow(a/Math.max(8,m[i]),1.4));
+async function drawSets(){
+  drawLooks();await loadInfo();$('nocam').hidden=!!info;if(!info)return $('sets').replaceChildren();
+  if(info.set.wb>4)set('wb',0);
+  $('sets').replaceChildren(...SETS.map(x=>control(x,k=>info.set[k],(k,v,live)=>{if(live)return;if(rec&&k=='size')note('The size changes after this recording.');set(k,v)})));
+}
+
+// ---------- colour correction (done on the phone, so clips and photos get it too) ----------
+const LOOKS=[['warm','Warmth',-50,50],['tint','Green, pink',-50,50],['sat','Colour',-50,50],['light','Brightness',-50,50],['con','Contrast',-50,50],['purple','Less purple',0,100]];
+const PLAIN={mode:'auto',gain:[1,1,1],warm:0,tint:0,sat:0,light:0,con:0,purple:0};
+let look={...PLAIN},raw=false;
+try{look={...PLAIN,...JSON.parse(localStorage.getItem('look')||'{}')}}catch(e){}
+const saveLook=()=>{try{localStorage.setItem('look',JSON.stringify(look))}catch(e){}};
+const gc=document.createElement('canvas'),gl=gc.getContext('webgl',{preserveDrawingBuffer:true,premultipliedAlpha:false,antialias:false});let U=null;
+if(gl){
+  const sh=(t,q)=>{const o=gl.createShader(t);gl.shaderSource(o,q);gl.compileShader(o);return o},pr=gl.createProgram();
+  gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec2 p;varying vec2 v;void main(){v=vec2(p.x+1.,1.-p.y)*.5;gl_Position=vec4(p,0,1);}'));
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,`precision highp float;varying vec2 v;uniform sampler2D t;uniform vec3 g;uniform vec4 k;uniform vec2 lv;
+void main(){
+  vec3 c=pow(texture2D(t,v).rgb,vec3(2.2))*g;               // work in real light, then balance red, green and blue
+  c=max(c-lv.x,0.)*lv.y;                                     // haze and exposure
+  float m=max(min(c.r,c.b)-c.g,0.)*k.w;c.r-=m;c.b-=m;        // take out purple, which is mostly infrared
+  float y=dot(c,vec3(.2126,.7152,.0722));c=max(mix(vec3(y),c,k.x),0.);
+  c=pow(min(c,1.),vec3(1./2.2));c=pow(c,vec3(k.y));
+  c=mix(c,c*c*(3.-2.*c),k.z);                                // contrast
+  gl_FragColor=vec4(c,1.);}`));
+  gl.linkProgram(pr);
+  if(gl.getProgramParameter(pr,gl.LINK_STATUS)){
+    gl.useProgram(pr);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+    const l=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);
+    gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());for(const q of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,q,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    U={};for(const n of['g','k','lv'])U[n]=gl.getUniformLocation(pr,n);
   }
-  const a=(m[0]+m[1]+m[2])/3,off=(Math.max(...m)-Math.min(...m))/Math.max(a,1);
-  if(a<25||a>245){await set('wb',0);note(a<25?'Too dark to measure. Try again in better light.':'Too bright to measure. Tilt the paper away from the light.')}
-  else note(off<.08?'Colours fixed for this light. Choose Automatic under Light to undo it.':'Better, but still a bit off. Move to brighter light and try again.');
-  drawSets();$('fix').disabled=false;
+}
+const eye=document.createElement('canvas');eye.width=64;eye.height=48;const ex=eye.getContext('2d',{willReadFrequently:true});
+const LIN=Float32Array.from({length:256},(_,i)=>Math.pow(i/255,2.2)),fresh=()=>({g:[1,1,1],lo:0,up:1,at:-1});
+// Works out the colour cast of a picture: the brightest parts of a scene should average out to grey.
+function study(img,m,ease,fixed){
+  ex.drawImage(img,0,0,64,48);const d=ex.getImageData(0,0,64,48).data,s=[0,0,0];let n=0;
+  for(let i=0;i<d.length;i+=4){if(Math.max(d[i],d[i+1],d[i+2])>250)continue;for(let j=0;j<3;j++)s[j]+=Math.pow(LIN[d[i+j]],4);n++}
+  if(n<300)return;
+  const e=s.map(v=>Math.pow(v/n,.25)),mid=Math.max(e[1],1e-3);let g=e.map(v=>Math.min(2.2,Math.max(.45,mid/Math.max(v,1e-3))));
+  g=fixed||g.map(v=>Math.pow(v,.9));const y=.2126*g[0]+.7152*g[1]+.0722*g[2];g=g.map(v=>v/y);
+  const ys=[];for(let i=0;i<d.length;i+=4)ys.push(.2126*LIN[d[i]]*g[0]+.7152*LIN[d[i+1]]*g[1]+.0722*LIN[d[i+2]]*g[2]);
+  ys.sort((a,b)=>a-b);const lo=Math.min(.03,ys[ys.length*.01|0]*.8),hi=ys[ys.length*.985|0],up=Math.min(1.7,Math.max(1,.85/Math.max(hi-lo,.05)));
+  const z=m.at<0?1:ease;m.g=m.g.map((v,i)=>v+(g[i]-v)*z);m.lo+=(lo-m.lo)*z;m.up+=(up-m.up)*z;
+}
+// Returns the corrected picture, ready to draw. m remembers the light between frames.
+function grade(img,m){
+  if(!U||raw)return img;
+  if(look.mode=='off'&&LOOKS.every(([k])=>!look[k]))return img;
+  const auto=look.mode!='off',now=performance.now();
+  if(auto&&(m.at<0||now-m.at>250)){study(img,m,.18,look.mode=='set'?look.gain:null);m.at=now}
+  const g=(auto?m.g:[1,1,1]).slice(),w=look.warm/100,t=look.tint/100;
+  g[0]*=1+w*.7+t*.25;g[2]*=1-w*.7+t*.25;g[1]*=1-t*.5;
+  if(gc.width!=img.width||gc.height!=img.height){gc.width=img.width;gc.height=img.height}
+  gl.viewport(0,0,gc.width,gc.height);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,img);
+  gl.uniform3fv(U.g,g);gl.uniform2f(U.lv,auto?m.lo:0,auto?m.up:1);
+  gl.uniform4f(U.k,1+look.sat/50+(auto?.08:0),Math.pow(2,-look.light/50),look.con/60,look.purple/100);
+  gl.drawArrays(gl.TRIANGLES,0,3);return gc;
+}
+async function gradeBlob(blob){
+  if(!U||raw)return blob;
+  try{const i=await decode(blob),cv=document.createElement('canvas');cv.width=i.width;cv.height=i.height;cv.getContext('2d').drawImage(grade(i,fresh()),0,0);if(i.close)i.close();
+    return await new Promise(ok=>cv.toBlob(b=>ok(b||blob),'image/jpeg',.93))}catch(e){return blob}
+}
+let scene=fresh(),lastImg=document.createElement('canvas');const lx=lastImg.getContext('2d',{willReadFrequently:true});
+function drawLooks(){
+  $('cauto').setAttribute('aria-pressed',look.mode=='auto');
+  $('looks').replaceChildren(...LOOKS.map(x=>control(x,k=>look[k],(k,v)=>{look[k]=v;saveLook()})));
+}
+$('cauto').onclick=()=>{const on=look.mode!='auto';look.mode=on?'auto':'off';scene=fresh();saveLook();drawLooks();picking(false);note(on?'Auto colour is on. It keeps adjusting as the light changes.':'Auto colour is off.')};
+let pick=false;
+function picking(on){pick=on;$('view').classList.toggle('pick',on);$('cpick').setAttribute('aria-pressed',on)}
+$('cpick').onclick=()=>{picking(!pick);note(pick?'Now tap something white or grey in the picture.':'',true)};
+$('view').onclick=e=>{
+  if(!pick||!lastImg.width)return;const q=c.getBoundingClientRect(),px=Math.round((e.clientX-q.left)/q.width*lastImg.width),py=Math.round((e.clientY-q.top)/q.height*lastImg.height),n=Math.max(6,lastImg.width>>6);
+  const d=lx.getImageData(Math.max(0,Math.min(lastImg.width-n,px-(n>>1))),Math.max(0,Math.min(lastImg.height-n,py-(n>>1))),n,n).data,s=[0,0,0];
+  for(let i=0;i<d.length;i+=4)for(let j=0;j<3;j++)s[j]+=LIN[d[i+j]]/(n*n);
+  const top=Math.max(...s);if(top>.96)return note('That spot is too bright to measure. Tap a duller white.',true);if(Math.min(...s)<.008)return note('That spot is too dark. Tap something lighter.',true);
+  let g=s.map(v=>s[1]/v);const y=.2126*g[0]+.7152*g[1]+.0722*g[2];look.mode='set';look.gain=g.map(v=>Math.min(4,v/y));look.warm=look.tint=0;scene=fresh();
+  saveLook();drawLooks();picking(false);note('Matched to that white. Tap Auto colour to go back.');
 };
+for(const[ev,on]of[['pointerdown',true],['pointerup',false],['pointerleave',false],['pointercancel',false]])$('chold').addEventListener(ev,()=>{raw=on});
+$('chold').oncontextmenu=e=>e.preventDefault();
+$('creset').onclick=()=>{look={...PLAIN,gain:[1,1,1]};scene=fresh();saveLook();drawLooks();note('Colour is back to automatic.')};
+if(!U)$('cauto').disabled=$('cpick').disabled=true;
 
 // ---------- live tracking ----------
 let brain=null,brainUp=false,busy=false,tracks=[],nextId=1,seen=0,speed=0,box=null;
@@ -352,8 +412,8 @@ $('bt').onclick=()=>{
   };
   brain.postMessage({base:BASE+'ai1/'});
 };
-function look(){
-  if(!brainUp||busy||tab!='live')return;busy=true;
+function spot(){
+  if(!brainUp||busy||(tab!='live'&&tab!='colour'))return;busy=true;
   const k=Math.min(416/c.width,416/c.height);box=k;
   sx.fillStyle='rgb(114,114,114)';sx.fillRect(0,0,416,416);sx.drawImage(c,0,0,c.width*k,c.height*k);
   const px=sx.getImageData(0,0,416,416).data.buffer;brain.postMessage({px},[px]);
@@ -405,11 +465,12 @@ setInterval(()=>{
       else{const b=await r.arrayBuffer(),[len,next]=r.headers.get('X-Av').split(',').map(Number);apos=next;pic=new Blob([new Uint8Array(b,0,len)],{type:'image/jpeg'});sound(new Int16Array(b.slice(len)))}
       const i=await decode(pic);
       if(c.width!=i.width||c.height!=i.height){c.width=ov.width=i.width;c.height=ov.height=i.height}
-      x.drawImage(i,0,0);if(i.close)i.close();drawn=true;n++;bad=0;say('');drawTracks();look();
+      if(pick||!lastImg.ok){lastImg.ok=1;if(lastImg.width!=i.width||lastImg.height!=i.height){lastImg.width=i.width;lastImg.height=i.height}lx.drawImage(i,0,0)}
+      x.drawImage(grade(i,scene),0,0);if(i.close)i.close();drawn=true;n++;bad=0;say('');drawTracks();spot();
     }else{const t=await r.text();if(++bad>3)say(t||'No picture from the camera');await sleep(200)}
     state(r.headers.get('X-State'));
   }catch(e){if(++bad>2){say('Lost the glasses. Check they are on and your hotspot is on.');seq=0}await sleep(400)}
   clearTimeout(to);
 }})();
-showPhone();loadInfo();
+showPhone();loadInfo();drawLooks();if(location.hash)go(location.hash.slice(1));
 })();
