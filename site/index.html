@@ -18,6 +18,10 @@ a.t:active{filter:brightness(1.25)}
 @media(hover:hover){a.t{transition:filter .15s}a.t:hover{filter:brightness(1.18)}}
 h2{font-size:19px;font-weight:600;letter-spacing:-.02em;margin:34px 0 8px}
 ol{padding-left:20px;color:var(--grey)}li{padding:4px 0 4px 4px}li::marker{color:var(--text)}
+.keys{border:1px solid var(--line);border-radius:20px;background:var(--card);padding:4px 18px;margin-bottom:12px}
+.keys h3{font-size:16px;font-weight:600;padding:12px 0 8px}
+.keys div{display:grid;grid-template-columns:8.5em 1fr;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.keys dd{margin:0;color:var(--grey)}.keys dd b{display:block;font-weight:500;color:var(--text)}
 .alt{margin-top:16px;font-size:15px}.alt a{color:var(--sky)}
 @media(min-width:620px){.tiles{grid-template-columns:repeat(4,1fr)}.t{padding:16px;font-size:18px}}
 </style></head><body>
@@ -29,6 +33,22 @@ ol{padding-left:20px;color:var(--grey)}li{padding:4px 0 4px 4px}li::marker{color
 <a class="t" href="http://172.20.10.10/#colour"><svg viewBox="0 0 28 28" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="14" cy="10" r="6.500"/><circle cx="9.800" cy="17" r="6.500"/><circle cx="18.200" cy="17" r="6.500"/></svg>Colour Correction</a>
 <a class="t" href="http://172.20.10.10/#chess"><svg viewBox="0 0 28 28" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 24.500h14M8.500 21h11M10 21l1-9h6l1 9M8.500 12h11M8.500 4v5.500l2 2.500M19.500 4v5.500l-2 2.500M8.500 4h2.500v2h2V4h2v2h2V4h2.500"/></svg>Chess Mode</a>
 </main>
+<h2>Controls</h2>
+<section class="keys"><h3>BOOT button</h3><dl>
+<div><dt>Press once</dt><dd><b>Take a photo</b></dd></div>
+<div><dt>Press twice fast</dt><dd><b>Start or stop recording</b>Needs a memory card, or the app open.</dd></div>
+<div><dt>Hold 2 seconds</dt><dd><b>Save the last minute</b>Needs the app open on your phone.</dd></div>
+</dl></section>
+<section class="keys"><h3>PWR button</h3><dl>
+<div><dt>Hold when off</dt><dd><b>Switch on</b></dd></div>
+<div><dt>Press once</dt><dd><b>Chess mode on or off</b>Needs the app open on your phone.</dd></div>
+<div><dt>Hold 2 seconds</dt><dd><b>Switch off</b>Only works on battery, not while plugged in.</dd></div>
+</dl></section>
+<section class="keys"><h3>Light</h3><dl>
+<div><dt>Slow blinking</dt><dd><b>Recording</b></dd></div>
+<div><dt>2 quick flashes</dt><dd><b>Saving the last minute</b></dd></div>
+<div><dt>5 quick flashes</dt><dd><b>It could not save</b>There is no space or memory card, or the app is closed.</dd></div>
+</dl></section>
 <h2>If nothing opens</h2>
 <ol>
 <li>Open Settings, then Personal Hotspot, and leave it on screen.</li>
