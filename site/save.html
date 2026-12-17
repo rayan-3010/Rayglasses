@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex"><title>Save to Photos</title>
+<style>
+*{box-sizing:border-box;margin:0}[hidden]{display:none!important}
+body{background:#101214;color:#f2f3f4;font:17px/1.5 -apple-system,system-ui,sans-serif;padding:32px 20px;max-width:520px;margin:auto}
+img,video{width:100%;border-radius:12px;margin-bottom:20px;display:block}
+button,a.alt{display:block;width:100%;text-align:center;border:0;border-radius:12px;padding:16px;font:650 17px system-ui;text-decoration:none;margin-bottom:12px}
+button{background:#f2f3f4;color:#101214}a.alt{background:#2a2f34;color:#fff}
+p{color:#a9b0b6;font-size:15px}
+</style></head><body>
+<div id="box"></div>
+<button id="go" hidden>Save to Photos</button>
+<a id="alt" class="alt" hidden>Save to Files</a>
+<p id="t">Getting your capture</p>
+<script>
+const $=i=>document.getElementById(i);let file=null;
+addEventListener('message',e=>{
+  if(e.source!==window.opener||!e.data||!(e.data.buf instanceof ArrayBuffer)||file)return;
+  const video=/^video\//.test(e.data.type);
+  if(!video&&!/^image\//.test(e.data.type))return;
+  file=new File([e.data.buf],String(e.data.name).replace(/[^\w.-]/g,''),{type:e.data.type});
+  const u=URL.createObjectURL(file),m=document.createElement(video?'video':'img');
+  m.src=u;if(video){m.controls=true;m.playsInline=true}else m.alt='Your photo';$('box').append(m);
+  $('alt').href=u;$('alt').download=file.name;$('alt').hidden=false;
+  const can=navigator.canShare&&navigator.canShare({files:[file]});
+  $('go').hidden=!can;
+  $('t').textContent=can?'Tap Save to Photos, then choose '+(video?'Save Video':'Save Image')+' in the menu.':'This browser cannot save to Photos directly. Use Save to Files.';
+});
+$('go').onclick=async()=>{
+  try{await navigator.share({files:[file]});$('t').textContent='Done. You can close this tab.'}
+  catch(e){if(e.name!='AbortError')$('t').textContent='That did not work. Try again, or use Save to Files.'}
+};
+if(window.opener)window.opener.postMessage({rayReady:1},'*');
+else $('t').textContent='Open this from the glasses app, using Save to Photos on a capture.';
+</script></body></html>

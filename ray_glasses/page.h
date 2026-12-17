@@ -42,7 +42,7 @@ a{color:#7cb8ff}
 <h2>Captures</h2>
 <p id="empty">Photos and clips show up here. Save them before you close this page.</p>
 <div id="caps"></div>
-<p id="sd" hidden><a id="sdl">Open files on the memory card</a></p>
+<p id="sd" hidden><a id="sdl">Open files on the glasses</a></p>
 <script>
 const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d');
 let seq=0,photo=-1,rec=false,mr=null,t0=0,n=0,fps=0,tf=performance.now(),bat=0,drawn=false;
@@ -80,7 +80,7 @@ async function state(h){
   const s=(h||'').split(',').map(Number);if(s.length<7)return;
   seq=s[0];
   if(photo>=0&&s[2]!=photo)fetch('/photo',{cache:'no-store'}).then(r=>r.ok?r.blob():null).then(b=>b&&add(b,'img','photo-'+stamp()+'.jpg')).catch(()=>{});
-  photo=s[2];$('chess').hidden=!s[3];$('sd').hidden=!s[4];bat=s[5];
+  photo=s[2];$('chess').hidden=!s[3];$('sd').hidden=!s[6];bat=s[5];
   if(drawn)setRec(!!s[1]);
 }
 async function decode(b){

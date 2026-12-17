@@ -1,9 +1,10 @@
 /*
-  Ray glasses, version 4 (app lives on Netlify)
+  Ray glasses, version 5 (sound, gallery, picture settings)
   Board: Waveshare ESP32-S3-CAM-OVxxxx
 
   BOOT button   press once         take a photo
-                press twice fast   start / stop recording
+                press twice fast   start / stop recording (light blinks while recording)
+                                   5 quick flashes = nowhere to save it, so it did not start
   PWR button    press once         chess mode on / off (placeholder for now)
                 hold 2 seconds     power off (battery only)
 
@@ -20,8 +21,6 @@ const char *HOTSPOT_PASSWORD = "put-hotspot-password-here";
 // Backup Wi-Fi the glasses make themselves when your hotspot is off
 const char *WIFI_NAME = "RayGlasses";
 const char *WIFI_PASSWORD = "changeme2026";  // change this, 8 characters or more
-const bool FLIP_UPSIDE_DOWN = false;         // set true if the picture is upside down
-const bool FLIP_MIRROR = false;              // set true if text looks mirrored
 // -------------------------------------------------------
 
 #ifndef BOARD_HAS_PSRAM
@@ -31,14 +30,21 @@ const bool FLIP_MIRROR = false;              // set true if text looks mirrored
 #error "Wrong setting: in Arduino go to Tools > USB CDC On Boot and pick Enabled"
 #endif
 
+#ifndef ARDUINO_PARTITION_app3M_fat9M_16MB
+#error "Wrong settings: in Tools set Flash Size to 16MB AND Partition Scheme to 16M Flash (3MB APP/9.9MB FATFS)"
+#endif
+
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <Wire.h>
 #include <SD_MMC.h>
+#include <FFat.h>
+#include <Preferences.h>
 #include <dirent.h>
 #include <sys/stat.h>
 #include "esp_camera.h"
 #include "esp_http_server.h"
+#include "driver/i2s_std.h"
 #include "avi.h"
 #include "page.h"
 
@@ -51,22 +57,44 @@ const uint8_t HELPER = 0x24;
 const uint8_t BIT_SD = 1 << 2, BIT_BATTERY = 1 << 5, BIT_LED = 1 << 6;
 uint8_t helperOut = BIT_SD | BIT_BATTERY | BIT_LED;
 
-const framesize_t VIDEO_SIZE = FRAMESIZE_SVGA;  // 800 x 600, for live view and video
-const int VIDEO_W = 800, VIDEO_H = 600;
-const framesize_t PHOTO_SIZE = FRAMESIZE_UXGA;  // 1600 x 1200, for photos
-const int PHOTO_W = 1600;
+struct VideoMode { framesize_t size; int w, h; };
+const VideoMode MODES[] = {{FRAMESIZE_SVGA, 800, 600}, {FRAMESIZE_XGA, 1024, 768}, {FRAMESIZE_HD, 1280, 720}};
+int videoMode = 0;
+framesize_t photoSize = FRAMESIZE_QXGA;  // 2048 x 1536 if the camera can do it
+int photoW = 2048;
 
-const size_t FRAME_MAX = 250 * 1024, PHOTO_MAX = 700 * 1024, CHUNK = 32 * 1024;
+const size_t FRAME_MAX = 250 * 1024, PHOTO_MAX = 1000 * 1024, CHUNK = 32 * 1024;
 uint8_t *frameBuf, *sendBuf, *photoBuf, *chunkBuf;
 size_t frameLen = 0, photoLen = 0;
 SemaphoreHandle_t frameLock, photoLock;
 
 volatile uint32_t frameSeq = 0, photoCount = 0;
-volatile bool cameraOk = false, sdOk = false, chessMode = false;
+volatile bool cameraOk = false, sdOk = false, flashOk = false, micOk = false, chessMode = false;
+volatile uint32_t lastViewer = 0, flashes = 0;
 volatile bool wantPhoto = false, wantRecord = false, recording = false;
 volatile int batteryMv = 0;
 int nextFile = 1;
 AviWriter avi;
+char clipName[16] = "";
+
+// Picture settings, changed from the app and remembered when switched off
+struct Setting { const char *key; int lo, hi, value; };
+enum { S_BR, S_CT, S_SA, S_SH, S_AE, S_Q, S_SIZE, S_FLIP, S_MIRROR, S_WB, S_R, S_G, S_B, S_COUNT };
+Setting settings[S_COUNT] = {
+  {"br", -3, 3, 0}, {"ct", -3, 3, 0}, {"sa", -4, 4, 1}, {"sh", -3, 3, 1}, {"ae", -5, 5, 0}, {"q", 6, 30, 10},
+  {"size", 0, 2, 0}, {"flip", 0, 1, 0}, {"mirror", 0, 1, 0},
+  {"wb", 0, 5, 0},  // 0 auto, 1 sunny, 2 cloudy, 3 office, 4 home, 5 use r g b below
+  {"r", 1024, 4095, 1024}, {"g", 1024, 4095, 1024}, {"b", 1024, 4095, 1024},
+};
+struct Change { int which, value; };
+QueueHandle_t changes;
+Preferences prefs;
+int cameraId = 0;
+
+// Sound: the last 4 seconds live in a loop of memory
+const uint32_t RING = 65536;
+int16_t *ring;
+volatile uint32_t soundAt = 0;  // total samples heard so far
 
 // ---------------- helper chip ----------------
 bool helperWrite(uint8_t reg, uint8_t value) {
@@ -89,6 +117,7 @@ void readBattery() {
 }
 
 // ---------------- memory card ----------------
+void findNextNumber(const char *folder);
 void mountCard() {
   if (sdOk) return;
   SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0);
@@ -96,25 +125,40 @@ void mountCard() {
     SD_MMC.end();
     return;
   }
-  DIR *d = opendir("/sdcard");
-  if (d) {
-    while (struct dirent *e = readdir(d)) {
-      int n = 0;
-      if (sscanf(e->d_name, "%*3[A-Za-z]%d", &n) == 1 && n >= nextFile) nextFile = n + 1;
-    }
-    closedir(d);
-  }
+  findNextNumber("/sdcard");
   sdOk = true;
   Serial.printf("Memory card ready, %llu MB\n", SD_MMC.cardSize() / (1024 * 1024));
 }
 
-void savePhotoToCard() {
+void findNextNumber(const char *folder) {
+  DIR *d = opendir(folder);
+  if (!d) return;
+  while (struct dirent *e = readdir(d)) {
+    int n = 0;
+    if (sscanf(e->d_name, "%*3[A-Za-z]%d", &n) == 1 && n >= nextFile) nextFile = n + 1;
+  }
+  closedir(d);
+}
+
+// With no memory card, photos go in the spare space inside the board itself (about 9 MB)
+void mountFlash() {
+  flashOk = FFat.begin(true);
+  if (!flashOk) { Serial.println("Could not open the built in storage"); return; }
+  findNextNumber("/ffat");
+  Serial.printf("Built in storage ready, %u KB free\n", (unsigned)(FFat.freeBytes() / 1024));
+}
+
+void savePhoto() {
   mountCard();
-  if (!sdOk) return;
+  if (!sdOk && (!flashOk || FFat.freeBytes() < photoLen + 65536)) {
+    Serial.println("No space to keep this photo on the glasses");
+    if (millis() - lastViewer > 3000) flashes = 5;
+    return;
+  }
   char path[40];
-  snprintf(path, sizeof path, "/sdcard/IMG%04d.jpg", nextFile++);
+  snprintf(path, sizeof path, "%s/IMG%04d.jpg", sdOk ? "/sdcard" : "/ffat", nextFile++);
   int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-  if (fd < 0) { sdOk = false; return; }
+  if (fd < 0) { if (sdOk) sdOk = false; return; }
   static uint8_t part[4096];  // own buffer, because the video writer may be using chunkBuf right now
   size_t at = 0;
   while (at < photoLen) {
@@ -124,7 +168,75 @@ void savePhotoToCard() {
     at += n;
   }
   close(fd);
+  if (at != photoLen) unlink(path);
   Serial.printf("%s %s\n", at == photoLen ? "Saved" : "FAILED to save", path);
+}
+
+// ---------------- microphone ----------------
+// The two microphones are on the main board. A small chip (ES7210) turns them into numbers.
+i2s_chan_handle_t micChan;
+bool micWrite(uint8_t reg, uint8_t value) {
+  Wire.beginTransmission(0x40);
+  Wire.write(reg);
+  Wire.write(value);
+  return Wire.endTransmission() == 0;
+}
+
+void soundTask(void *) {
+  static int16_t in[512];
+  float dc = 0;
+  for (;;) {
+    size_t got = 0;
+    if (i2s_channel_read(micChan, in, sizeof in, &got, 1000) != ESP_OK) continue;
+    uint32_t at = soundAt;
+    for (size_t i = 0; i + 1 < got / 2; i += 2) {
+      float v = in[i] + in[i + 1];  // both microphones added together
+      dc += (v - dc) * 0.005f;
+      v -= dc;
+      ring[at++ & (RING - 1)] = v > 32767 ? 32767 : v < -32768 ? -32768 : (int16_t)v;
+    }
+    soundAt = at;
+  }
+}
+
+void startMic() {
+  ring = (int16_t *)ps_calloc(RING, 2);
+  if (!ring) return;
+  i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+  if (i2s_new_channel(&cc, nullptr, &micChan) != ESP_OK) return;
+  i2s_std_config_t c = {};
+  c.clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(AviWriter::RATE);
+  c.slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
+  c.gpio_cfg.mclk = GPIO_NUM_10;
+  c.gpio_cfg.bclk = GPIO_NUM_11;
+  c.gpio_cfg.ws = GPIO_NUM_12;
+  c.gpio_cfg.dout = I2S_GPIO_UNUSED;
+  c.gpio_cfg.din = GPIO_NUM_13;
+  if (i2s_channel_init_std_mode(micChan, &c) != ESP_OK || i2s_channel_enable(micChan) != ESP_OK) return;
+  delay(10);
+  // Start up recipe from Espressif's ES7210 driver: 16 kHz, 16 bit, 30 dB gain
+  static const uint8_t recipe[][2] = {
+    {0x00, 0xFF}, {0x00, 0x32}, {0x09, 0x30}, {0x0A, 0x30}, {0x23, 0x2A}, {0x22, 0x0A}, {0x21, 0x2A}, {0x20, 0x0A},
+    {0x11, 0x60}, {0x12, 0x00}, {0x40, 0xC3}, {0x41, 0x70}, {0x42, 0x70}, {0x43, 0x1A}, {0x44, 0x1A}, {0x45, 0x10},
+    {0x46, 0x10}, {0x47, 0x08}, {0x48, 0x08}, {0x49, 0x08}, {0x4A, 0x08}, {0x07, 0x20}, {0x02, 0xC1}, {0x04, 0x01},
+    {0x05, 0x00}, {0x06, 0x04}, {0x4B, 0x0F}, {0x4C, 0x0F}, {0x00, 0x71}, {0x00, 0x41}, {0x1B, 0xBF}, {0x1C, 0xBF},
+  };
+  bool good = true;
+  for (auto &x : recipe) good = micWrite(x[0], x[1]) && good;
+  if (!good) { Serial.println("Microphone chip not answering, so no sound"); return; }
+  micOk = xTaskCreatePinnedToCore(soundTask, "sound", 4096, nullptr, 5, nullptr, 0) == pdPASS;
+  Serial.println("Microphones ready");
+}
+
+// Copies sound from position `from`, at most `most` samples. Moves `from` on to where to carry on.
+uint32_t copySound(int16_t *out, uint32_t &from, uint32_t most) {
+  if (!micOk) return 0;
+  uint32_t now = soundAt, behind = now - from;
+  if (behind > RING - 4096) { from = now; return 0; }  // too old or nonsense, start fresh
+  uint32_t n = behind < most ? behind : most;
+  for (uint32_t i = 0; i < n; i++) out[i] = ring[(from + i) & (RING - 1)];
+  from += n;
+  return n;
 }
 
 // ---------------- camera ----------------
@@ -137,6 +249,39 @@ int jpegWidth(const uint8_t *p, size_t len) {
     i += 2 + ((p[i + 2] << 8) | p[i + 3]);
   }
   return 0;
+}
+
+void saveSettings() { for (auto &x : settings) prefs.putInt(x.key, x.value); }
+void loadSettings() {
+  prefs.begin("rayglasses");
+  for (auto &x : settings) x.value = constrain(prefs.getInt(x.key, x.value), x.lo, x.hi);
+  videoMode = settings[S_SIZE].value;
+}
+
+void applySetting(int which) {
+  sensor_t *s = esp_camera_sensor_get();
+  if (!s) return;
+  int v = settings[which].value;
+  switch (which) {
+    case S_BR: s->set_brightness(s, v); break;
+    case S_CT: s->set_contrast(s, v); break;
+    case S_SA: s->set_saturation(s, v); break;
+    case S_SH: s->set_sharpness(s, v); break;
+    case S_AE: s->set_ae_level(s, v); break;
+    case S_Q: s->set_quality(s, v); break;
+    case S_FLIP: s->set_vflip(s, v); break;
+    case S_MIRROR: s->set_hmirror(s, v); break;
+    case S_SIZE: videoMode = v; s->set_framesize(s, MODES[v].size); break;
+    default:  // white balance
+      if (settings[S_WB].value < 5) { if (which == S_WB) s->set_wb_mode(s, v); break; }
+      if (cameraId != 0x5640 && cameraId != 0x3660) break;
+      s->set_reg(s, 0x3406, 0xFF, 1);  // manual colour balance
+      for (int i = 0; i < 3; i++) {
+        int gain = settings[S_R + i].value;
+        s->set_reg(s, 0x3400 + i * 2, 0xFF, gain >> 8);
+        s->set_reg(s, 0x3401 + i * 2, 0xFF, gain & 0xFF);
+      }
+  }
 }
 
 bool startCamera() {
@@ -152,21 +297,34 @@ bool startCamera() {
   c.pin_pwdn = -1; c.pin_reset = -1;
   c.xclk_freq_hz = 20000000;
   c.pixel_format = PIXFORMAT_JPEG;
-  c.frame_size = PHOTO_SIZE;  // start at the biggest size so there is enough memory for photos
+  c.frame_size = photoSize;  // start at the biggest size so there is enough memory for photos
   c.jpeg_quality = 12;
   c.fb_count = 2;
   c.fb_location = CAMERA_FB_IN_PSRAM;
   c.grab_mode = CAMERA_GRAB_LATEST;
   esp_err_t err = esp_camera_init(&c);
+  if (err == ESP_ERR_NO_MEM) {  // not enough memory for the biggest photos, so go one size down
+    esp_camera_deinit();
+    c.frame_size = photoSize = FRAMESIZE_UXGA;
+    photoW = 1600;
+    err = esp_camera_init(&c);
+  }
   if (err != ESP_OK) {
     Serial.printf("CAMERA FAILED, error 0x%x. Unplug power and reseat the camera ribbon.\n", err);
     return false;
   }
   sensor_t *s = esp_camera_sensor_get();
   Serial.printf("Camera found, chip ID 0x%04X (0x5640 is the OV5640)\n", s->id.PID);
-  s->set_framesize(s, VIDEO_SIZE);
-  if (FLIP_UPSIDE_DOWN) s->set_vflip(s, 1);
-  if (FLIP_MIRROR) s->set_hmirror(s, 1);
+  cameraId = s->id.PID;
+  camera_sensor_info_t *info = esp_camera_sensor_get_info(&s->id);
+  if (info && info->max_size < photoSize) {
+    photoSize = info->max_size;
+    photoW = photoSize >= FRAMESIZE_UXGA ? 1600 : 0;
+  }
+  s->set_whitebal(s, 1);
+  s->set_awb_gain(s, 1);
+  s->set_lenc(s, 1);  // evens out dark corners
+  for (int i = 0; i <= S_WB; i++) applySetting(i);
   return true;
 }
 
@@ -180,30 +338,32 @@ void storePhoto(const uint8_t *d, size_t n) {
 
 void takePhoto(camera_fb_t *now) {
   bool done = false;
-  if (!recording) {  // switch to high resolution for a moment
+  if (!recording && photoW) {  // switch to high resolution for a moment
     sensor_t *s = esp_camera_sensor_get();
-    s->set_framesize(s, PHOTO_SIZE);
+    s->set_framesize(s, photoSize);
     int good = 0;
     for (int i = 0; i < 15 && !done; i++) {
       camera_fb_t *fb = esp_camera_fb_get();
-      if (!fb) continue;
+      if (!fb) break;  // the camera stalled, so use the live frame instead
       // skip the first two big frames while the brightness settles
-      if (jpegWidth(fb->buf, fb->len) == PHOTO_W && ++good > 2) {
+      if (jpegWidth(fb->buf, fb->len) == photoW && ++good > 2) {
         storePhoto(fb->buf, fb->len);
         done = true;
       }
       esp_camera_fb_return(fb);
     }
-    s->set_framesize(s, VIDEO_SIZE);
+    s->set_framesize(s, MODES[videoMode].size);
   }
   if (!done) storePhoto(now->buf, now->len);  // fall back to the live frame
-  savePhotoToCard();
+  savePhoto();
   photoCount = photoCount + 1;
   Serial.println("Photo taken");
 }
 
 void cameraTask(void *) {
-  uint32_t began = 0;
+  uint32_t began = 0, soundFrom = 0, settled = 0;
+  bool unsaved = false;
+  static int16_t pcm[4096];
   for (;;) {
     camera_fb_t *fb = esp_camera_fb_get();
     if (!fb) {
@@ -211,22 +371,38 @@ void cameraTask(void *) {
       vTaskDelay(pdMS_TO_TICKS(100));
     }
 
+    Change ch;
+    while (!recording && xQueueReceive(changes, &ch, 0)) {
+      settings[ch.which].value = ch.value;
+      applySetting(ch.which);
+      unsaved = true;
+      settled = millis();
+    }
+    if (unsaved && millis() - settled > 3000) { saveSettings(); unsaved = false; }
+
+    if (wantRecord && !recording) mountCard();
+    if (wantRecord && !recording && !sdOk && millis() - lastViewer > 3000) {
+      Serial.println("Not recording: no memory card, and the app is not open on your phone");
+      wantRecord = false;
+      flashes = 5;
+    }
     if (wantRecord && !recording) {
-      mountCard();
       if (sdOk) {
         char path[40];
         snprintf(path, sizeof path, "/sdcard/VID%04d.avi", nextFile++);
-        if (avi.open(path, VIDEO_W, VIDEO_H)) Serial.printf("Recording to %s\n", path);
+        strlcpy(clipName, path + 8, sizeof clipName);
+        if (avi.open(path, MODES[videoMode].w, MODES[videoMode].h)) Serial.printf("Recording to %s\n", path);
         else sdOk = false;
       }
       if (!sdOk) Serial.println("Recording on the phone only, no memory card");
       began = millis();
+      soundFrom = soundAt;
       recording = true;
     }
 
     if (fb) {
       cameraOk = true;
-      if (jpegWidth(fb->buf, fb->len) == VIDEO_W && fb->len <= FRAME_MAX) {
+      if (jpegWidth(fb->buf, fb->len) == MODES[videoMode].w && fb->len <= FRAME_MAX) {
         xSemaphoreTake(frameLock, portMAX_DELAY);
         memcpy(frameBuf, fb->buf, fb->len);
         frameLen = fb->len;
@@ -235,6 +411,10 @@ void cameraTask(void *) {
         if (recording && avi.isOpen() && !avi.add(fb->buf, fb->len)) {
           Serial.println("Card full, card error or clip too long, so recording stopped");
           wantRecord = false;
+        }
+        while (recording && avi.isOpen()) {
+          uint32_t n = copySound(pcm, soundFrom, 4096);
+          if (!n || !avi.addSound(pcm, n) || n < 4096) break;
         }
       }
       if (wantPhoto) {
@@ -251,15 +431,20 @@ void cameraTask(void *) {
         Serial.printf("Clip %s, %u frames\n", ok ? "saved" : "FAILED to save", (unsigned)n);
         if (!ok) { SD_MMC.end(); sdOk = false; }
       }
+      clipName[0] = 0;
       recording = false;
     }
   }
 }
 
 // ---------------- web server ----------------
+enum NetState { JOINING, JOINED, OWN_WIFI };
+NetState net = JOINING;
+bool everJoined = false;
+
 void addState(httpd_req_t *r, char *buf, size_t n, uint32_t seq) {
-  snprintf(buf, n, "%u,%d,%u,%d,%d,%d,0", (unsigned)seq, recording ? 1 : 0, (unsigned)photoCount,
-           chessMode ? 1 : 0, sdOk ? 1 : 0, (int)batteryMv);
+  snprintf(buf, n, "%u,%d,%u,%d,%d,%d,%d", (unsigned)seq, recording ? 1 : 0, (unsigned)photoCount,
+           chessMode ? 1 : 0, sdOk ? 1 : 0, (int)batteryMv, sdOk ? 1 : flashOk ? 2 : 0);
   httpd_resp_set_hdr(r, "X-State", buf);
   httpd_resp_set_hdr(r, "Cache-Control", "no-store");
 }
@@ -280,8 +465,10 @@ esp_err_t onPage(httpd_req_t *r) {
   return httpd_resp_send(r, PAGE, HTTPD_RESP_USE_STRLEN);
 }
 
+// /frame gives a picture. /av gives a picture with the newest sound stuck on the end.
 esp_err_t onFrame(httpd_req_t *r) {
-  char v[16] = "0", st[64];
+  char v[16] = "0", st[64], av[48];
+  lastViewer = millis();
   getParam(r, "after", v, sizeof v);
   uint32_t after = strtoul(v, nullptr, 10);
   for (int i = 0; i < 100 && frameSeq == after; i++) vTaskDelay(pdMS_TO_TICKS(5));
@@ -296,6 +483,18 @@ esp_err_t onFrame(httpd_req_t *r) {
   memcpy(sendBuf, frameBuf, n);
   xSemaphoreGive(frameLock);
   addState(r, st, sizeof st, seq);
+  if (r->user_ctx) {
+    strcpy(v, "0");
+    getParam(r, "a", v, sizeof v);
+    uint32_t from = strtoul(v, nullptr, 10);
+    if (soundAt - from > 16000) from = soundAt;  // more than a second behind, so skip to now
+    n += n & 1;
+    uint32_t count = copySound((int16_t *)(sendBuf + n), from, 16000);
+    snprintf(av, sizeof av, "%u,%u", (unsigned)n, (unsigned)from);
+    httpd_resp_set_hdr(r, "X-Av", av);
+    httpd_resp_set_type(r, "application/octet-stream");
+    return httpd_resp_send(r, (const char *)sendBuf, n + count * 2);
+  }
   httpd_resp_set_type(r, "image/jpeg");
   return httpd_resp_send(r, (const char *)sendBuf, n);
 }
@@ -317,19 +516,95 @@ esp_err_t onCommand(httpd_req_t *r) {
   return httpd_resp_sendstr(r, "ok");
 }
 
-// Second small server on port 81 for the memory card, so a long download never blocks the live view.
+esp_err_t onInfo(httpd_req_t *r) {
+  char b[420];
+  int n = snprintf(b, sizeof b, "{\"v\":5,\"cam\":%d,\"mic\":%d,\"store\":\"%s\",\"freeKB\":%u,\"set\":{", cameraId, micOk ? 1 : 0,
+                   sdOk ? "card" : flashOk ? "flash" : "none",
+                   (unsigned)(sdOk ? (SD_MMC.totalBytes() - SD_MMC.usedBytes()) / 1024 : flashOk ? FFat.freeBytes() / 1024 : 0));
+  for (int i = 0; i < S_COUNT; i++) n += snprintf(b + n, sizeof b - n, "%s\"%s\":%d", i ? "," : "", settings[i].key, settings[i].value);
+  snprintf(b + n, sizeof b - n, "}}");
+  httpd_resp_set_type(r, "application/json");
+  httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+  return httpd_resp_sendstr(r, b);
+}
+
+esp_err_t onSet(httpd_req_t *r) {
+  char k[12] = "", v[12] = "";
+  if (getParam(r, "k", k, sizeof k) && getParam(r, "v", v, sizeof v))
+    for (int i = 0; i < S_COUNT; i++)
+      if (!strcmp(k, settings[i].key)) {
+        Change c = {i, constrain(atoi(v), settings[i].lo, settings[i].hi)};
+        xQueueSend(changes, &c, 0);
+      }
+  return httpd_resp_sendstr(r, "ok");
+}
+
+// Second small server on port 81 for saved files, so a long download never blocks the live view.
+char fileOrigin[40];
+void allowApp(httpd_req_t *r) {  // the app page (port 80) may read answers from this one
+  IPAddress ip = net == OWN_WIFI ? WiFi.softAPIP() : WiFi.localIP();
+  snprintf(fileOrigin, sizeof fileOrigin, "http://%s", ip.toString().c_str());
+  httpd_resp_set_hdr(r, "Access-Control-Allow-Origin", fileOrigin);
+}
+
+bool ourFile(const char *n) { return !strncmp(n, "IMG", 3) || !strncmp(n, "VID", 3); }
+
+// Turns ?f=IMG0001.jpg into a full path, looking on the card first. False if there is no such file.
+bool findFile(httpd_req_t *r, char *name, size_t nameSize, char *path, size_t pathSize) {
+  if (!getParam(r, "f", name, nameSize) || !ourFile(name)) return false;
+  for (char *p = name; *p; p++)
+    if (!isalnum((unsigned char)*p) && *p != '.') return false;
+  struct stat st;
+  for (const char *folder : {"/sdcard", "/ffat"}) {
+    snprintf(path, pathSize, "%s/%s", folder, name);
+    if (stat(path, &st) == 0) return true;
+  }
+  return false;
+}
+
+esp_err_t onList(httpd_req_t *r) {
+  allowApp(r);
+  httpd_resp_set_type(r, "application/json");
+  httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+  httpd_resp_sendstr_chunk(r, "[");
+  bool first = true;
+  for (const char *folder : {"/sdcard", "/ffat"}) {
+    if (!(folder[1] == 's' ? sdOk : flashOk)) continue;
+    DIR *d = opendir(folder);
+    if (!d) continue;
+    while (struct dirent *e = readdir(d)) {
+      if (!ourFile(e->d_name) || !strcmp(e->d_name, clipName)) continue;
+      char path[64], line[96];
+      struct stat st = {};
+      snprintf(path, sizeof path, "%s/%.40s", folder, e->d_name);
+      stat(path, &st);
+      snprintf(line, sizeof line, "%s{\"n\":\"%.40s\",\"s\":%u}", first ? "" : ",", e->d_name, (unsigned)st.st_size);
+      first = false;
+      httpd_resp_sendstr_chunk(r, line);
+    }
+    closedir(d);
+  }
+  httpd_resp_sendstr_chunk(r, "]");
+  return httpd_resp_sendstr_chunk(r, nullptr);
+}
+
+esp_err_t onDelete(httpd_req_t *r) {
+  char name[32] = "", path[48];
+  allowApp(r);
+  if (!findFile(r, name, sizeof name, path, sizeof path) || !strcmp(name, clipName)) return httpd_resp_send_404(r);
+  unlink(path);
+  return httpd_resp_sendstr(r, "ok");
+}
+
 esp_err_t onFiles(httpd_req_t *r) {
   char name[32] = "", path[48];
-  if (getParam(r, "f", name, sizeof name)) {
-    for (char *p = name; *p; p++)
-      if (!isalnum((unsigned char)*p) && *p != '.') return httpd_resp_send_404(r);
-    snprintf(path, sizeof path, "/sdcard/%s", name);
+  allowApp(r);
+  if (httpd_req_get_url_query_len(r)) {
+    if (!findFile(r, name, sizeof name, path, sizeof path)) return httpd_resp_send_404(r);
     int fd = open(path, O_RDONLY);
     if (fd < 0) return httpd_resp_send_404(r);
-    static char disp[64], chunk[4096];
-    snprintf(disp, sizeof disp, "attachment; filename=\"%s\"", name);
+    static char chunk[8192];
     httpd_resp_set_type(r, strstr(name, ".avi") ? "video/x-msvideo" : "image/jpeg");
-    httpd_resp_set_hdr(r, "Content-Disposition", disp);
     int n;
     esp_err_t e = ESP_OK;
     while (e == ESP_OK && (n = read(fd, chunk, sizeof chunk)) > 0) e = httpd_resp_send_chunk(r, chunk, n);
@@ -337,19 +612,18 @@ esp_err_t onFiles(httpd_req_t *r) {
     return e == ESP_OK ? httpd_resp_send_chunk(r, nullptr, 0) : e;
   }
   httpd_resp_set_type(r, "text/html");
-  httpd_resp_sendstr_chunk(r, "<!DOCTYPE html><meta name=viewport content='width=device-width'><title>Memory card</title>"
-    "<body style='font:18px/2.2 system-ui;padding:16px;background:#101214;color:#fff'><h1 style='font-size:20px'>Memory card</h1>");
-  DIR *d = sdOk ? opendir("/sdcard") : nullptr;
-  if (d) {
+  httpd_resp_sendstr_chunk(r, "<!DOCTYPE html><meta name=viewport content='width=device-width'><title>Saved files</title>"
+    "<body style='font:18px/2.2 system-ui;padding:16px;background:#101214;color:#fff'><h1 style='font-size:20px'>Saved files</h1>");
+  for (const char *folder : {"/sdcard", "/ffat"}) {
+    DIR *d = (folder[1] == 's' ? sdOk : flashOk) ? opendir(folder) : nullptr;
+    if (!d) continue;
     while (struct dirent *e = readdir(d)) {
-      if (strncmp(e->d_name, "IMG", 3) && strncmp(e->d_name, "VID", 3)) continue;
+      if (!ourFile(e->d_name)) continue;
       char line[160];
       snprintf(line, sizeof line, "<a style='color:#7cb8ff' href='/?f=%.30s'>%.30s</a><br>", e->d_name, e->d_name);
       httpd_resp_sendstr_chunk(r, line);
     }
     closedir(d);
-  } else {
-    httpd_resp_sendstr_chunk(r, "No card found.");
   }
   return httpd_resp_sendstr_chunk(r, nullptr);
 }
@@ -358,12 +632,16 @@ void startServers() {
   httpd_handle_t a = nullptr, b = nullptr;
   httpd_config_t c = HTTPD_DEFAULT_CONFIG();
   c.lru_purge_enable = true;
+  c.max_uri_handlers = 12;
   c.stack_size = 8192;
   if (httpd_start(&a, &c) == ESP_OK) {
     httpd_uri_t u[] = {
       {.uri = "/", .method = HTTP_GET, .handler = onLoader, .user_ctx = nullptr},
       {.uri = "/basic", .method = HTTP_GET, .handler = onPage, .user_ctx = nullptr},
       {.uri = "/frame", .method = HTTP_GET, .handler = onFrame, .user_ctx = nullptr},
+      {.uri = "/av", .method = HTTP_GET, .handler = onFrame, .user_ctx = (void *)1},
+      {.uri = "/info", .method = HTTP_GET, .handler = onInfo, .user_ctx = nullptr},
+      {.uri = "/set", .method = HTTP_POST, .handler = onSet, .user_ctx = nullptr},
       {.uri = "/photo", .method = HTTP_GET, .handler = onPhoto, .user_ctx = nullptr},
       {.uri = "/cmd", .method = HTTP_POST, .handler = onCommand, .user_ctx = nullptr},
     };
@@ -373,15 +651,16 @@ void startServers() {
   c.ctrl_port += 1;
   c.max_open_sockets = 2;
   if (httpd_start(&b, &c) == ESP_OK) {
-    httpd_uri_t u = {.uri = "/", .method = HTTP_GET, .handler = onFiles, .user_ctx = nullptr};
-    httpd_register_uri_handler(b, &u);
+    httpd_uri_t u[] = {
+      {.uri = "/", .method = HTTP_GET, .handler = onFiles, .user_ctx = nullptr},
+      {.uri = "/list", .method = HTTP_GET, .handler = onList, .user_ctx = nullptr},
+      {.uri = "/delete", .method = HTTP_POST, .handler = onDelete, .user_ctx = nullptr},
+    };
+    for (auto &x : u) httpd_register_uri_handler(b, &x);
   }
 }
 
 // ---------------- connecting to the phone ----------------
-enum NetState { JOINING, JOINED, OWN_WIFI };
-NetState net = JOINING;
-bool everJoined = false;
 uint32_t netStart = 0, lastTry = 0;
 
 void startNetwork() {
@@ -491,24 +770,29 @@ void setup() {
   frameLock = xSemaphoreCreateMutex();
   photoLock = xSemaphoreCreateMutex();
   frameBuf = (uint8_t *)ps_malloc(FRAME_MAX);
-  sendBuf = (uint8_t *)ps_malloc(FRAME_MAX);
+  sendBuf = (uint8_t *)ps_malloc(FRAME_MAX + 2 + 32000);  // picture plus a second of sound
   photoBuf = (uint8_t *)ps_malloc(PHOTO_MAX);
-  uint32_t *sizes = (uint32_t *)ps_malloc(AviWriter::MAX_FRAMES * 4);
+  uint32_t *sizes = (uint32_t *)ps_malloc(AviWriter::MAX_CHUNKS * 4);
   chunkBuf = (uint8_t *)heap_caps_malloc(CHUNK, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
   if (!frameBuf || !sendBuf || !photoBuf || !sizes || !chunkBuf) {
     Serial.println("Out of memory. Check Tools > PSRAM is set to OPI PSRAM");
     return;
   }
   avi.setBuffers(chunkBuf, CHUNK, sizes);
+  changes = xQueueCreate(24, sizeof(Change));
+  loadSettings();
 
   mountCard();
-  if (!sdOk) Serial.println("No memory card, clips will save on the phone instead");
+  if (!sdOk) Serial.println("No memory card, so video only records while the app is open on your phone");
 
   startNetwork();
 
   cameraOk = startCamera();
   startServers();
   if (cameraOk) xTaskCreatePinnedToCore(cameraTask, "camera", 8192, nullptr, 2, nullptr, 1);
+
+  startMic();
+  mountFlash();
 
   // You are probably still holding PWR from switching on, so wait for you to let go.
   while (digitalRead(PIN_PWR) == LOW) delay(10);
@@ -527,6 +811,9 @@ void loop() {
   }
   if (p == 3) powerOff();
 
+  if (flashes) {  // quick flashes: something could not be saved
+    for (; flashes; flashes = flashes - 1) { setHelperBit(BIT_LED, false); delay(80); setHelperBit(BIT_LED, true); delay(80); }
+  }
   static uint32_t tick = 0;
   static bool led = true;
   if (millis() - tick > 500) {

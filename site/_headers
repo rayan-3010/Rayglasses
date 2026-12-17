@@ -1,2 +1,6 @@
+/*
+  Access-Control-Allow-Origin: *
 /app.js
   Cache-Control: no-cache
+/ai1/*
+  Cache-Control: public, max-age=31536000, immutable
