@@ -1,5 +1,5 @@
 /*
-  Ray glasses, version 6 (sound, gallery, picture settings)
+  Ray glasses, version 7 (sound, gallery, picture settings)
   Board: Waveshare ESP32-S3-CAM-OVxxxx
 
   BOOT button   press once         take a photo
@@ -9,7 +9,7 @@
                 hold 2 seconds     power off (battery only)
 
   On your iPhone: turn on Personal Hotspot and Maximise Compatibility, switch the glasses on,
-  then open https://rayglassess.netlify.app and tap Open glasses.
+  then open https://rayglasses.netlify.app and tap Open glasses.
   If the hotspot is not found within 40 seconds, the glasses make their own Wi-Fi instead:
   join it and open http://192.168.4.1
 */
