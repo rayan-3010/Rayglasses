@@ -1,5 +1,5 @@
 /*
-  Ray glasses, version 7 (sound, gallery, picture settings)
+  Ray glasses, version 8 (faster video, saved colours, online status)
   Board: Waveshare ESP32-S3-CAM-OVxxxx
 
   BOOT button   press once         take a photo
@@ -41,6 +41,9 @@ const char *WIFI_PASSWORD = "changeme2026";  // change this, 8 characters or mor
 #include <FFat.h>
 #include <Preferences.h>
 #include <dirent.h>
+#include <lwip/sockets.h>
+#include <NetworkClientSecure.h>
+#include <HTTPClient.h>
 #include <sys/stat.h>
 #include "esp_camera.h"
 #include "esp_http_server.h"
@@ -63,7 +66,7 @@ int videoMode = 0;
 framesize_t photoSize = FRAMESIZE_QXGA;  // 2048 x 1536 if the camera can do it
 int photoW = 2048;
 
-const size_t FRAME_MAX = 250 * 1024, PHOTO_MAX = 1000 * 1024, CHUNK = 32 * 1024;
+const size_t FRAME_MAX = 250 * 1024, PHOTO_MAX = 1000 * 1024, CHUNK = 16 * 1024;
 uint8_t *frameBuf, *sendBuf, *photoBuf, *chunkBuf;
 size_t frameLen = 0, photoLen = 0;
 SemaphoreHandle_t frameLock, photoLock;
@@ -73,6 +76,7 @@ volatile bool cameraOk = false, sdOk = false, flashOk = false, micOk = false, ch
 volatile uint32_t lastViewer = 0, flashes = 0;
 volatile bool wantPhoto = false, wantRecord = false, recording = false;
 volatile int batteryMv = 0;
+volatile int liveQuality = 12;  // compression right now. Goes up when the Wi-Fi is slow, to keep the video smooth
 int nextFile = 1;
 AviWriter avi;
 char clipName[16] = "";
@@ -81,7 +85,7 @@ char clipName[16] = "";
 struct Setting { const char *key; int lo, hi, value; };
 enum { S_BR, S_CT, S_SA, S_SH, S_AE, S_Q, S_SIZE, S_FLIP, S_MIRROR, S_WB, S_R, S_G, S_B, S_COUNT };
 Setting settings[S_COUNT] = {
-  {"br", -3, 3, 0}, {"ct", -3, 3, 0}, {"sa", -4, 4, 1}, {"sh", -3, 3, 1}, {"ae", -5, 5, 0}, {"q", 6, 30, 10},
+  {"br", -3, 3, 0}, {"ct", -3, 3, 0}, {"sa", -4, 4, 1}, {"sh", -3, 3, 1}, {"ae", -5, 5, 2}, {"q", 6, 30, 12},
   {"size", 0, 2, 0}, {"flip", 0, 1, 0}, {"mirror", 0, 1, 0},
   {"wb", 0, 5, 0},  // 0 auto, 1 sunny, 2 cloudy, 3 office, 4 home, 5 use r g b below
   {"r", 1024, 4095, 1024}, {"g", 1024, 4095, 1024}, {"b", 1024, 4095, 1024},
@@ -255,7 +259,14 @@ void saveSettings() { for (auto &x : settings) prefs.putInt(x.key, x.value); }
 void loadSettings() {
   prefs.begin("rayglasses");
   for (auto &x : settings) x.value = constrain(prefs.getInt(x.key, x.value), x.lo, x.hi);
+  if (prefs.getInt("ver", 0) < 8) {  // first run of version 8: brighter exposure
+    settings[S_AE].value = 2;
+    settings[S_Q].value = 12;
+    prefs.putInt("ver", 8);
+    saveSettings();
+  }
   videoMode = settings[S_SIZE].value;
+  liveQuality = settings[S_Q].value;
 }
 
 void applySetting(int which) {
@@ -268,7 +279,7 @@ void applySetting(int which) {
     case S_SA: s->set_saturation(s, v); break;
     case S_SH: s->set_sharpness(s, v); break;
     case S_AE: s->set_ae_level(s, v); break;
-    case S_Q: s->set_quality(s, v); break;
+    case S_Q: liveQuality = v; s->set_quality(s, v); break;
     case S_FLIP: s->set_vflip(s, v); break;
     case S_MIRROR: s->set_hmirror(s, v); break;
     case S_SIZE: videoMode = v; s->set_framesize(s, MODES[v].size); break;
@@ -299,7 +310,7 @@ bool startCamera() {
   c.pixel_format = PIXFORMAT_JPEG;
   c.frame_size = photoSize;  // start at the biggest size so there is enough memory for photos
   c.jpeg_quality = 12;
-  c.fb_count = 2;
+  c.fb_count = 3;
   c.fb_location = CAMERA_FB_IN_PSRAM;
   c.grab_mode = CAMERA_GRAB_LATEST;
   esp_err_t err = esp_camera_init(&c);
@@ -325,6 +336,10 @@ bool startCamera() {
   s->set_awb_gain(s, 1);
   s->set_lenc(s, 1);  // evens out dark corners
   for (int i = 0; i <= S_WB; i++) applySetting(i);
+  if (cameraId == 0x5640) {  // let it boost dark scenes twice as much as normal
+    s->set_reg(s, 0x3A18, 0xFF, 0x01);
+    s->set_reg(s, 0x3A19, 0xFF, 0xF8);
+  }
   return true;
 }
 
@@ -341,6 +356,7 @@ void takePhoto(camera_fb_t *now) {
   if (!recording && photoW) {  // switch to high resolution for a moment
     sensor_t *s = esp_camera_sensor_get();
     s->set_framesize(s, photoSize);
+    s->set_quality(s, 10);
     int good = 0;
     for (int i = 0; i < 15 && !done; i++) {
       camera_fb_t *fb = esp_camera_fb_get();
@@ -353,6 +369,7 @@ void takePhoto(camera_fb_t *now) {
       esp_camera_fb_return(fb);
     }
     s->set_framesize(s, MODES[videoMode].size);
+    s->set_quality(s, liveQuality);
   }
   if (!done) storePhoto(now->buf, now->len);  // fall back to the live frame
   savePhoto();
@@ -363,6 +380,7 @@ void takePhoto(camera_fb_t *now) {
 void cameraTask(void *) {
   uint32_t began = 0, soundFrom = 0, settled = 0;
   bool unsaved = false;
+  int usedQuality = liveQuality;
   static int16_t pcm[4096];
   for (;;) {
     camera_fb_t *fb = esp_camera_fb_get();
@@ -377,6 +395,10 @@ void cameraTask(void *) {
       applySetting(ch.which);
       unsaved = true;
       settled = millis();
+    }
+    if (usedQuality != liveQuality) {
+      usedQuality = liveQuality;
+      esp_camera_sensor_get()->set_quality(esp_camera_sensor_get(), usedQuality);
     }
     if (unsaved && millis() - settled > 3000) { saveSettings(); unsaved = false; }
 
@@ -499,6 +521,112 @@ esp_err_t onFrame(httpd_req_t *r) {
   return httpd_resp_send(r, (const char *)sendBuf, n);
 }
 
+// ---------------- continuous video ----------------
+// One long reply that never ends: [picture size][sound size][state size][state][picture][sound], over and over.
+TaskHandle_t streamWorker;
+QueueHandle_t streamQueue;
+uint8_t *streamBuf;
+
+bool sendAll(int fd, const uint8_t *d, size_t n) {
+  while (n) {
+    int k = send(fd, d, n, 0);
+    if (k <= 0) return false;
+    d += k;
+    n -= k;
+  }
+  return true;
+}
+
+void streamTask(void *) {
+  const size_t HEAD = 80;
+  httpd_req_t *r;
+  for (;;) {
+    xQueueReceive(streamQueue, &r, portMAX_DELAY);
+    int fd = httpd_req_to_sockfd(r);
+    const char *hello = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+    bool ok = sendAll(fd, (const uint8_t *)hello, strlen(hello));
+    uint32_t seen = frameSeq - 1, soundFrom = soundAt, busy = 0, count = 0, since = millis(), quiet = millis();
+    while (ok && !uxQueueMessagesWaiting(streamQueue)) {  // a newer viewer takes over
+      if (frameSeq == seen || !frameLen) {
+        if (millis() - quiet > 4000) break;  // camera has stopped, so let the app ask why
+        vTaskDelay(1);
+        continue;
+      }
+      quiet = lastViewer = millis();
+      xSemaphoreTake(frameLock, portMAX_DELAY);
+      uint32_t pic = frameLen;
+      seen = frameSeq;
+      memcpy(streamBuf + HEAD, frameBuf, pic);
+      xSemaphoreGive(frameLock);
+      uint32_t pad = pic & 1;
+      if (soundAt - soundFrom > 16000) soundFrom = soundAt;
+      uint32_t snd = copySound((int16_t *)(streamBuf + HEAD + pic + pad), soundFrom, 16000) * 2;
+      char state[64];
+      uint32_t st = snprintf(state, sizeof state, "%u,%d,%u,%d,%d,%d,%d", (unsigned)seen, recording ? 1 : 0, (unsigned)photoCount,
+                             chessMode ? 1 : 0, sdOk ? 1 : 0, (int)batteryMv, sdOk ? 1 : flashOk ? 2 : 0);
+      uint32_t sizes[3] = {pic + pad, snd, st};
+      uint8_t *start = streamBuf + HEAD - st - 12;  // everything goes out in one go
+      memcpy(start, sizes, 12);
+      memcpy(start + 12, state, st);
+      uint32_t t = millis();
+      ok = sendAll(fd, start, 12 + st + pic + pad + snd);
+      busy += millis() - t;
+      count++;
+      if (millis() - since > 1000) {  // once a second: aim for at least 18 pictures a second
+        uint32_t each = busy / count;
+        int best = settings[S_Q].value, q = liveQuality;
+        if (each > 45) q = min(q + (each > 70 ? 4 : 2), 28);
+        else if (each < 28 && q > best) q--;
+        if (q < best) q = best;
+        liveQuality = q;
+        busy = count = 0;
+        since = millis();
+      }
+    }
+    httpd_handle_t server = r->handle;
+    httpd_req_async_handler_complete(r);
+    httpd_sess_trigger_close(server, fd);
+  }
+}
+
+esp_err_t onStream(httpd_req_t *r) {
+  httpd_req_t *copy = nullptr;
+  if (!cameraOk) {
+    httpd_resp_set_status(r, "503 Service Unavailable");
+    return httpd_resp_sendstr(r, "Camera not found. Switch off and reseat the ribbon.");
+  }
+  if (httpd_req_async_handler_begin(r, &copy) != ESP_OK) return ESP_FAIL;
+  if (xQueueSend(streamQueue, &copy, pdMS_TO_TICKS(200)) != pdTRUE) {
+    httpd_req_async_handler_complete(copy);
+    return ESP_FAIL;
+  }
+  return ESP_OK;
+}
+
+// ---------------- colour settings, kept on the glasses so they survive everything ----------------
+esp_err_t onGetLook(httpd_req_t *r) {
+  static char text[400];
+  text[0] = 0;
+  prefs.getString("look", text, sizeof text);
+  httpd_resp_set_type(r, "application/json");
+  httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+  return httpd_resp_sendstr(r, text[0] ? text : "{}");
+}
+esp_err_t onSaveLook(httpd_req_t *r) {
+  static char text[400];
+  if (r->content_len < 2 || r->content_len >= sizeof text) return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "size");
+  size_t at = 0;
+  while (at < r->content_len) {
+    int k = httpd_req_recv(r, text + at, r->content_len - at);
+    if (k <= 0) return ESP_FAIL;
+    at += k;
+  }
+  text[at] = 0;
+  if (text[0] != '{') return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "json");
+  prefs.putString("look", text);
+  return httpd_resp_sendstr(r, "ok");
+}
+
 esp_err_t onPhoto(httpd_req_t *r) {
   if (!photoLen) return httpd_resp_send_404(r);
   httpd_resp_set_type(r, "image/jpeg");
@@ -518,7 +646,7 @@ esp_err_t onCommand(httpd_req_t *r) {
 
 esp_err_t onInfo(httpd_req_t *r) {
   char b[420];
-  int n = snprintf(b, sizeof b, "{\"v\":5,\"cam\":%d,\"mic\":%d,\"store\":\"%s\",\"freeKB\":%u,\"set\":{", cameraId, micOk ? 1 : 0,
+  int n = snprintf(b, sizeof b, "{\"v\":8,\"cam\":%d,\"mic\":%d,\"store\":\"%s\",\"freeKB\":%u,\"set\":{", cameraId, micOk ? 1 : 0,
                    sdOk ? "card" : flashOk ? "flash" : "none",
                    (unsigned)(sdOk ? (SD_MMC.totalBytes() - SD_MMC.usedBytes()) / 1024 : flashOk ? FFat.freeBytes() / 1024 : 0));
   for (int i = 0; i < S_COUNT; i++) n += snprintf(b + n, sizeof b - n, "%s\"%s\":%d", i ? "," : "", settings[i].key, settings[i].value);
@@ -628,18 +756,63 @@ esp_err_t onFiles(httpd_req_t *r) {
   return httpd_resp_sendstr_chunk(r, nullptr);
 }
 
+// ---------------- telling the website we are on ----------------
+// Sends only the battery voltage, every 15 seconds. Never any pictures or sound.
+void pingTask(void *) {
+  NetworkClientSecure *tls = new NetworkClientSecure;
+  tls->setInsecure();  // nothing private is sent, so there is no need to check certificates
+  HTTPClient http;
+  http.setReuse(true);
+  http.setConnectTimeout(6000);
+  http.setTimeout(6000);
+  bool warned = false;
+  for (;;) {
+    if (net == JOINED && !warned && !http.connected() && heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) <= 45000) {
+      warned = true;
+      Serial.printf("Low memory (%u), so the website may show offline\n", (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    }
+    if (net == JOINED && (http.connected() || heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) > 45000)) {
+      if (http.begin(*tls, "https://rayglasses.netlify.app/api/status")) {
+        http.addHeader("Content-Type", "application/json");
+        char body[32];
+        snprintf(body, sizeof body, "{\"mv\":%d}", (int)batteryMv);
+        int code = http.POST((uint8_t *)body, strlen(body));
+        static int last = 0;
+        if (code != last) Serial.printf("Website status update: %d\n", code);
+        last = code;
+        if (code > 0) http.getString();
+        http.end();
+      }
+      vTaskDelay(pdMS_TO_TICKS(15000));
+    } else {
+      vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+  }
+}
+
+esp_err_t onOpen(httpd_handle_t, int fd) {
+  int yes = 1;  // send small pieces straight away instead of saving them up
+  setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof yes);
+  return ESP_OK;
+}
+
 void startServers() {
   httpd_handle_t a = nullptr, b = nullptr;
   httpd_config_t c = HTTPD_DEFAULT_CONFIG();
   c.lru_purge_enable = true;
-  c.max_uri_handlers = 12;
-  c.stack_size = 8192;
+  c.max_uri_handlers = 14;
+  c.max_open_sockets = 6;
+  c.open_fn = onOpen;
+  c.stack_size = 6144;
   if (httpd_start(&a, &c) == ESP_OK) {
     httpd_uri_t u[] = {
       {.uri = "/", .method = HTTP_GET, .handler = onLoader, .user_ctx = nullptr},
       {.uri = "/basic", .method = HTTP_GET, .handler = onPage, .user_ctx = nullptr},
       {.uri = "/frame", .method = HTTP_GET, .handler = onFrame, .user_ctx = nullptr},
       {.uri = "/av", .method = HTTP_GET, .handler = onFrame, .user_ctx = (void *)1},
+      {.uri = "/stream", .method = HTTP_GET, .handler = onStream, .user_ctx = nullptr},
+      {.uri = "/look", .method = HTTP_GET, .handler = onGetLook, .user_ctx = nullptr},
+      {.uri = "/look", .method = HTTP_POST, .handler = onSaveLook, .user_ctx = nullptr},
       {.uri = "/info", .method = HTTP_GET, .handler = onInfo, .user_ctx = nullptr},
       {.uri = "/set", .method = HTTP_POST, .handler = onSet, .user_ctx = nullptr},
       {.uri = "/photo", .method = HTTP_GET, .handler = onPhoto, .user_ctx = nullptr},
@@ -780,6 +953,9 @@ void setup() {
   }
   avi.setBuffers(chunkBuf, CHUNK, sizes);
   changes = xQueueCreate(24, sizeof(Change));
+  streamQueue = xQueueCreate(2, sizeof(httpd_req_t *));
+  streamBuf = (uint8_t *)ps_malloc(80 + FRAME_MAX + 2 + 32000);
+  if (!streamBuf) return;
   loadSettings();
 
   mountCard();
@@ -789,10 +965,12 @@ void setup() {
 
   cameraOk = startCamera();
   startServers();
+  xTaskCreatePinnedToCore(streamTask, "stream", 6144, nullptr, 4, &streamWorker, 0);
   if (cameraOk) xTaskCreatePinnedToCore(cameraTask, "camera", 8192, nullptr, 2, nullptr, 1);
 
   startMic();
   mountFlash();
+  xTaskCreatePinnedToCore(pingTask, "ping", 8192, nullptr, 1, nullptr, 0);
 
   // You are probably still holding PWR from switching on, so wait for you to let go.
   while (digitalRead(PIN_PWR) == LOW) delay(10);

@@ -16,6 +16,7 @@ body{color:var(--text);font:400 16px/1.5 Inter,system-ui,sans-serif;padding:env(
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 0 14px}
 h1{font-size:28px;line-height:1.1;font-weight:650;letter-spacing:-.03em}
 h2{font-size:19px;line-height:1.25;font-weight:600;letter-spacing:-.02em;margin:30px 0 12px}
+#dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#636366;margin-right:7px}#dot.on{background:#30d158}
 #st{font-size:13px;color:var(--grey);text-align:right;font-variant-numeric:tabular-nums}
 p{color:var(--grey);font-size:15px;max-width:60ch}
 #view{position:relative;background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden}
@@ -56,7 +57,7 @@ document.head.append(style);
 document.title='Ray glasses';
 document.body.removeAttribute('style');
 document.body.innerHTML=`
-<header><h1 id="title">Live feed</h1><div id="st">Connecting</div></header>
+<header><h1 id="title">Live feed</h1><div id="st"><i id="dot"></i><span id="stt">Connecting</span></div></header>
 <main>
 <div id="view"><canvas id="c" width="800" height="600"></canvas><canvas id="ov" width="800" height="600"></canvas><div id="rec" hidden>0:00</div><div id="msg">Connecting to the glasses</div></div>
 <section id="live">
@@ -314,34 +315,56 @@ async function drawSets(){
 }
 
 // ---------- colour correction (done on the phone, so clips and photos get it too) ----------
-const LOOKS=[['warm','Warmth',-50,50],['tint','Green, pink',-50,50],['sat','Colour',-50,50],['light','Brightness',-50,50],['con','Contrast',-50,50],['purple','Less purple',0,100]];
-const PLAIN={mode:'auto',gain:[1,1,1],warm:0,tint:0,sat:0,light:0,con:0,purple:0};
+const LOOKS=[['light','Brightness',-50,50],['warm','Warmth',-50,50],['tint','Green, pink',-50,50],['sat','Colour',-50,50],['con','Contrast',-50,50],['edge','Brighter edges',0,100],['noise','Less grain',0,100],['purple','Less purple',0,100]];
+const PLAIN={mode:'auto',gain:[1,1,1],warm:0,tint:0,sat:0,light:0,con:0,edge:20,noise:50,purple:0};
 let look={...PLAIN},raw=false;
 try{look={...PLAIN,...JSON.parse(localStorage.getItem('look')||'{}')}}catch(e){}
-const saveLook=()=>{try{localStorage.setItem('look',JSON.stringify(look))}catch(e){}};
+// Saved on the phone straight away, and on the glasses a moment later. The glasses' copy wins, so it survives
+// Safari clearing its data, a new phone, or a flat battery.
+let lookTimer=0;
+function saveLook(){
+  const t=JSON.stringify(look);try{localStorage.setItem('look',t)}catch(e){}
+  clearTimeout(lookTimer);lookTimer=setTimeout(()=>fetch('/look',{method:'POST',body:t}).catch(()=>{}),700);
+}
+async function loadLook(){
+  try{const r=await fetch('/look',{cache:'no-store'});if(!r.ok)return;const o=await r.json();
+    if(o.mode){look={...PLAIN,...o};scene=fresh();drawLooks();try{localStorage.setItem('look',JSON.stringify(look))}catch(e){}}else saveLook();
+  }catch(e){}
+}
 const gc=document.createElement('canvas'),gl=gc.getContext('webgl',{preserveDrawingBuffer:true,premultipliedAlpha:false,antialias:false});let U=null;
 if(gl){
   const sh=(t,q)=>{const o=gl.createShader(t);gl.shaderSource(o,q);gl.compileShader(o);return o},pr=gl.createProgram();
   gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec2 p;varying vec2 v;void main(){v=vec2(p.x+1.,1.-p.y)*.5;gl_Position=vec4(p,0,1);}'));
-  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,`precision highp float;varying vec2 v;uniform sampler2D t;uniform vec3 g;uniform vec4 k;uniform vec2 lv;
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,`precision highp float;varying vec2 v;uniform sampler2D t,q;uniform vec3 g;uniform vec4 k;uniform vec4 b;uniform vec4 e;
+// k: colour, contrast, purple, brighter edges.  b: haze, lift, white point, how much to steady the grain.  e: pixel size, smoothing, shape
 void main(){
-  vec3 c=pow(texture2D(t,v).rgb,vec3(2.2))*g;               // work in real light, then balance red, green and blue
-  c=max(c-lv.x,0.)*lv.y;                                     // haze and exposure
-  float m=max(min(c.r,c.b)-c.g,0.)*k.w;c.r-=m;c.b-=m;        // take out purple, which is mostly infrared
-  float y=dot(c,vec3(.2126,.7152,.0722));c=max(mix(vec3(y),c,k.x),0.);
-  c=pow(min(c,1.),vec3(1./2.2));c=pow(c,vec3(k.y));
-  c=mix(c,c*c*(3.-2.*c),k.z);                                // contrast
+  vec3 o=texture2D(t,v).rgb;
+  if(e.z>0.){                                                // smooth grain, but never across an edge
+    vec3 s=o;float n=1.;
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+      if(x==0&&y==0)continue;vec3 c=texture2D(t,v+vec2(x,y)*e.xy*1.25).rgb,d=c-o;float w=exp(-dot(d,d)*260.);s+=c*w;n+=w;}
+    o=mix(o,s/n,e.z);
+  }
+  vec3 c=max(pow(o,vec3(2.2))*g-b.x,0.);                     // real light, colour balance, haze
+  vec2 p=(v-.5)*vec2(e.w,1.);float r=dot(p,p)/(.25*(e.w*e.w+1.));c*=1.+k.w*r*r; // lenses go dark towards the corners
+  float m=max(min(c.r,c.b)-c.g,0.)*k.z;c.r-=m;c.b-=m;        // take out purple, which is mostly infrared
+  float top=max(max(c.r,c.g),max(c.b,1e-4)),x=top*b.y,w=b.z*b.y;
+  c*=x*(1.+x/(w*w))/(1.+x)/top;                              // one smooth curve for the whole picture: lifts the dark, keeps the bright, no halos
+  float y=dot(c,vec3(.2126,.7152,.0722));c=clamp(mix(vec3(y),c,k.x),0.,1.);
+  c=pow(c,vec3(1./2.2));c=mix(c,c*c*(3.-2.*c),k.y);
+  if(b.w>0.){vec3 f=texture2D(q,vec2(v.x,1.-v.y)).rgb;float d=distance(f,c);c=mix(c,f,b.w*(1.-smoothstep(.05,.16,d)));} // steady parts borrow from the last picture
   gl_FragColor=vec4(c,1.);}`));
   gl.linkProgram(pr);
   if(gl.getProgramParameter(pr,gl.LINK_STATUS)){
     gl.useProgram(pr);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
     const l=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);
-    gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());for(const q of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,q,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-    U={};for(const n of['g','k','lv'])U[n]=gl.getUniformLocation(pr,n);
+    for(const u of[1,0]){gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());for(const q of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,q,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)}
+    gl.uniform1i(gl.getUniformLocation(pr,'q'),1);
+    U={};for(const n of['g','k','b','e'])U[n]=gl.getUniformLocation(pr,n);
   }
 }
 const eye=document.createElement('canvas');eye.width=64;eye.height=48;const ex=eye.getContext('2d',{willReadFrequently:true});
-const LIN=Float32Array.from({length:256},(_,i)=>Math.pow(i/255,2.2)),fresh=()=>({g:[1,1,1],lo:0,up:1,at:-1});
+const LIN=Float32Array.from({length:256},(_,i)=>Math.pow(i/255,2.2)),fresh=()=>({g:[1,1,1],lo:0,G:1,hi:1,at:-1});let last=null;
 // Works out the colour cast of a picture: the brightest parts of a scene should average out to grey.
 function study(img,m,ease,fixed){
   ex.drawImage(img,0,0,64,48);const d=ex.getImageData(0,0,64,48).data,s=[0,0,0];let n=0;
@@ -350,22 +373,27 @@ function study(img,m,ease,fixed){
   const e=s.map(v=>Math.pow(v/n,.25)),mid=Math.max(e[1],1e-3);let g=e.map(v=>Math.min(2.2,Math.max(.45,mid/Math.max(v,1e-3))));
   g=fixed||g.map(v=>Math.pow(v,.9));const y=.2126*g[0]+.7152*g[1]+.0722*g[2];g=g.map(v=>v/y);
   const ys=[];for(let i=0;i<d.length;i+=4)ys.push(.2126*LIN[d[i]]*g[0]+.7152*LIN[d[i+1]]*g[1]+.0722*LIN[d[i+2]]*g[2]);
-  ys.sort((a,b)=>a-b);const lo=Math.min(.03,ys[ys.length*.01|0]*.8),hi=ys[ys.length*.985|0],up=Math.min(1.7,Math.max(1,.85/Math.max(hi-lo,.05)));
-  const z=m.at<0?1:ease;m.g=m.g.map((v,i)=>v+(g[i]-v)*z);m.lo+=(lo-m.lo)*z;m.up+=(up-m.up)*z;
+  ys.sort((a,b)=>a-b);const lo=Math.min(.02,ys[ys.length*.01|0]*.7);
+  // How bright is this scene overall? Aim for a normal middle, and note where its brightest parts are.
+  let l=0;for(const y of ys)l+=Math.log(Math.max(y-lo,.0015));const mid2=Math.exp(l/ys.length),G=Math.min(9,Math.max(1,.27/mid2)),hi=Math.min(1,Math.max(.16,(ys[ys.length*.99|0]-lo)*1.1));
+  const z=m.at<0?1:ease;m.g=m.g.map((v,i)=>v+(g[i]-v)*z);m.lo+=(lo-m.lo)*z;m.G*=Math.pow(G/m.G,z);m.hi+=(hi-m.hi)*z;
 }
 // Returns the corrected picture, ready to draw. m remembers the light between frames.
 function grade(img,m){
   if(!U||raw)return img;
-  if(look.mode=='off'&&LOOKS.every(([k])=>!look[k]))return img;
+  if(look.mode=='off'&&LOOKS.every(([k])=>k=='edge'||k=='noise'||!look[k]))return img;
   const auto=look.mode!='off',now=performance.now();
   if(auto&&(m.at<0||now-m.at>250)){study(img,m,.18,look.mode=='set'?look.gain:null);m.at=now}
   const g=(auto?m.g:[1,1,1]).slice(),w=look.warm/100,t=look.tint/100;
   g[0]*=1+w*.7+t*.25;g[2]*=1-w*.7+t*.25;g[1]*=1-t*.5;
-  if(gc.width!=img.width||gc.height!=img.height){gc.width=img.width;gc.height=img.height}
+  const same=last===m&&gc.width==img.width&&gc.height==img.height;if(gc.width!=img.width||gc.height!=img.height){gc.width=img.width;gc.height=img.height}
+  const lift=(auto?m.G:1)*Math.pow(2,look.light/18),white=auto?m.hi:1,grain=look.noise/100*Math.min(1,.25+Math.max(0,lift-1)/4);
   gl.viewport(0,0,gc.width,gc.height);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,img);
-  gl.uniform3fv(U.g,g);gl.uniform2f(U.lv,auto?m.lo:0,auto?m.up:1);
-  gl.uniform4f(U.k,1+look.sat/50+(auto?.08:0),Math.pow(2,-look.light/50),look.con/60,look.purple/100);
-  gl.drawArrays(gl.TRIANGLES,0,3);return gc;
+  gl.uniform3fv(U.g,g);gl.uniform4f(U.b,auto?m.lo:0,lift,white,m===scene&&same?grain*.85:0);gl.uniform4f(U.e,1/img.width,1/img.height,Math.min(1,grain*1.5),img.width/img.height);
+  gl.uniform4f(U.k,1+look.sat/50+(auto?.1:0),look.con/60,look.purple/100,auto?look.edge/100*1.2:0);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  if(m===scene&&grain>0){gl.activeTexture(gl.TEXTURE1);gl.copyTexImage2D(gl.TEXTURE_2D,0,gl.RGB,0,0,gc.width,gc.height,0);gl.activeTexture(gl.TEXTURE0)}
+  last=m;return gc;
 }
 async function gradeBlob(blob){
   if(!U||raw)return blob;
@@ -440,7 +468,7 @@ function drawTracks(){
 }
 
 // ---------- live picture ----------
-let seq=0,apos=0,photo=-1,n=0,tf=performance.now(),bat=0,drawn=false,old=false;
+let seq=0,apos=0,photo=-1,n=0,tf=performance.now(),bat=0,drawn=false,old=0;
 async function decode(b){
   if(window.createImageBitmap)return createImageBitmap(b);
   const i=new Image(),u=URL.createObjectURL(b);i.src=u;await i.decode();URL.revokeObjectURL(u);return i;
@@ -451,26 +479,69 @@ function state(h){
 }
 setInterval(()=>{
   const now=performance.now(),fps=Math.round(n*1000/(now-tf));speed=Math.round(seen*1000/(now-tf));n=seen=0;tf=now;
-  $('st').textContent=fps+' fps'+(brainUp?', tracking '+speed+'/s':'')+(bat>2800&&bat<4500?', '+(bat/1000).toFixed(2)+' V':'');
+  const on=Date.now()-alive<4000;$('dot').classList.toggle('on',on);
+  $('stt').textContent=on?'Online, '+fps+' fps'+(brainUp?', tracking '+speed+'/s':'')+(bat>2800&&bat<4500?', '+(bat/1000).toFixed(2)+' V':''):alive?'Offline':'Connecting';
   if(rec){const s=Math.floor((Date.now()-t0)/1000);$('rec').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
 },1000);
-(async()=>{let bad=0;for(;;){
-  const stop=new AbortController(),to=setTimeout(()=>stop.abort(),5000);
-  try{
-    const r=await fetch(old?'/frame?after='+seq:'/av?after='+seq+'&a='+apos,{cache:'no-store',signal:stop.signal});
-    if(r.status==404&&!old){old=true;clearTimeout(to);continue} // glasses still on the version 4 code
-    if(r.status==200){
-      let pic;
-      if(old)pic=await r.blob();
-      else{const b=await r.arrayBuffer(),[len,next]=r.headers.get('X-Av').split(',').map(Number);apos=next;pic=new Blob([new Uint8Array(b,0,len)],{type:'image/jpeg'});sound(new Int16Array(b.slice(len)))}
-      const i=await decode(pic);
+let alive=0,next=null,drawing=false;
+async function show(pic){ // always draws the newest picture and skips any it had no time for
+  next=pic;if(drawing)return;drawing=true;
+  while(next){
+    const p=next;next=null;
+    try{
+      const i=await decode(p);
       if(c.width!=i.width||c.height!=i.height){c.width=ov.width=i.width;c.height=ov.height=i.height}
       if(pick||!lastImg.ok){lastImg.ok=1;if(lastImg.width!=i.width||lastImg.height!=i.height){lastImg.width=i.width;lastImg.height=i.height}lx.drawImage(i,0,0)}
-      x.drawImage(grade(i,scene),0,0);if(i.close)i.close();drawn=true;n++;bad=0;say('');drawTracks();spot();
-    }else{const t=await r.text();if(++bad>3)say(t||'No picture from the camera');await sleep(200)}
+      x.drawImage(grade(i,scene),0,0);if(i.close)i.close();drawn=true;n++;say('');drawTracks();spot();
+    }catch(e){}
+  }
+  drawing=false;
+}
+const LATIN=new TextDecoder();
+async function stream(){ // one long download carrying every picture and all the sound
+  const stop=new AbortController();let to=setTimeout(()=>stop.abort(),6000),got=0;
+  try{
+    const r=await fetch('/stream',{cache:'no-store',signal:stop.signal});
+    if(r.status==404){old=1;return true}
+    if(r.status!=200){say(await r.text());await sleep(1500);return true}
+    const rd=r.body.getReader();let b=new Uint8Array(1<<19),n0=0,n1=0;
+    for(;;){
+      const{done,value}=await rd.read();if(done)break;
+      clearTimeout(to);to=setTimeout(()=>stop.abort(),6000);
+      if(n1+value.length>b.length){const keep=n1-n0,c2=keep+value.length>b.length?new Uint8Array((keep+value.length)*2):b;c2.set(b.subarray(n0,n1));b=c2;n1=keep;n0=0}
+      b.set(value,n1);n1+=value.length;
+      while(n1-n0>=12){
+        const v=new DataView(b.buffer,n0,12),p=v.getUint32(0,true),s=v.getUint32(4,true),t=v.getUint32(8,true);
+        if(p>6e5||s>64000||t>200)throw new Error('lost place');
+        if(n1-n0<12+t+p+s)break;
+        const at=n0+12;state(LATIN.decode(b.subarray(at,at+t)));
+        show(new Blob([b.slice(at+t,at+t+p)],{type:'image/jpeg'}));
+        if(s)sound(new Int16Array(b.slice(at+t+p,at+t+p+s).buffer));
+        n0=at+t+p+s;alive=Date.now();got++;
+      }
+      if(n0==n1)n0=n1=0;
+    }
+  }catch(e){}finally{clearTimeout(to);stop.abort()}
+  return got>0;
+}
+async function single(){ // older glasses code: ask for one picture at a time
+  const stop=new AbortController(),to=setTimeout(()=>stop.abort(),5000);
+  try{
+    const r=await fetch(old==2?'/frame?after='+seq:'/av?after='+seq+'&a='+apos,{cache:'no-store',signal:stop.signal});
+    if(r.status==404&&old==1){old=2;return true}
     state(r.headers.get('X-State'));
-  }catch(e){if(++bad>2){say('Lost the glasses. Check they are on and your hotspot is on.');seq=0}await sleep(400)}
-  clearTimeout(to);
+    if(r.status!=200){say(await r.text());await sleep(300);return true}
+    alive=Date.now();
+    if(old==2)await show(await r.blob());
+    else{const b=await r.arrayBuffer(),[len,nx]=r.headers.get('X-Av').split(',').map(Number);apos=nx;sound(new Int16Array(b.slice(len)));await show(new Blob([new Uint8Array(b,0,len)],{type:'image/jpeg'}))}
+    return true;
+  }catch(e){return false}finally{clearTimeout(to)}
+}
+(async()=>{let bad=0,was=false;for(;;){
+  if(document.hidden){await sleep(300);continue}
+  const ok=old?await single():await stream();
+  if(ok){bad=0;if(!was){was=true;loadInfo()}}
+  else{if(++bad>1){say('The glasses are offline. Check they are on and your hotspot is on. This reconnects by itself.');seq=0;was=false}await sleep(700)}
 }})();
-showPhone();loadInfo();drawLooks();if(location.hash)go(location.hash.slice(1));
+showPhone();loadInfo();drawLooks();loadLook();if(location.hash)go(location.hash.slice(1));
 })();

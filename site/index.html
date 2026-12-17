@@ -10,7 +10,8 @@ html{background:radial-gradient(min(80vw,900px) 460px at 70% 60px,#0b2a8a88,tran
 body{color:var(--text);font:400 16px/1.5 Inter,system-ui,sans-serif;max-width:680px;margin:auto;padding:calc(28px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom))}
 p{color:var(--grey)}a:focus-visible,button:focus-visible{outline:2px solid var(--sky);outline-offset:3px}
 h1{font-size:clamp(46px,13vw,76px);line-height:1;font-weight:650;letter-spacing:-.045em}
-.lead{font-size:18px;margin:14px 0 30px;max-width:34ch}
+.stat{display:inline-flex;align-items:center;gap:10px;font-size:16px;margin:18px 0 26px;padding:9px 16px;border:1px solid var(--line);border-radius:99px;background:var(--card);color:var(--text)}
+#dot{width:10px;height:10px;border-radius:50%;background:#636366}#dot.on{background:#30d158}
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .t{aspect-ratio:1;display:flex;flex-direction:column;justify-content:space-between;padding:18px;border-radius:20px;border:1px solid #2453e6;background:var(--deep);color:#fff;text-decoration:none;font-size:20px;line-height:1.2;font-weight:600;letter-spacing:-.02em}
 a.t:active{filter:brightness(1.25)}
@@ -22,7 +23,7 @@ ol{padding-left:20px;color:var(--grey)}li{padding:4px 0 4px 4px}li::marker{color
 @media(min-width:620px){.tiles{grid-template-columns:repeat(4,1fr)}.t{padding:16px;font-size:18px}}
 </style></head><body>
 <h1>Ray glasses</h1>
-<p class="lead">Switch the glasses on, then pick one.</p>
+<p class="stat" role="status"><i id="dot"></i><span id="stt">Checking the glasses</span></p>
 <main class="tiles">
 <a class="t" href="http://172.20.10.10/#live"><svg viewBox="0 0 28 28" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 14S6.500 6.500 14 6.500 25.500 14 25.500 14 21.500 21.500 14 21.500 2.500 14 2.500 14Z"/><circle cx="14" cy="14" r="3.6"/></svg>See Live Feed</a>
 <a class="t" href="http://172.20.10.10/#gallery"><svg viewBox="0 0 28 28" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="9.500" height="9.500" rx="2"/><rect x="15.500" y="3" width="9.500" height="9.500" rx="2"/><rect x="3" y="15.500" width="9.500" height="9.500" rx="2"/><rect x="15.500" y="15.500" width="9.500" height="9.500" rx="2"/></svg>See Gallery</a>
@@ -36,4 +37,17 @@ ol{padding-left:20px;color:var(--grey)}li{padding:4px 0 4px 4px}li::marker{color
 <li>Come back here and try again.</li>
 </ol>
 <p class="alt">On the RayGlasses Wi-Fi instead? <a href="http://192.168.4.1/">Use this link</a></p>
+<script>
+const $=i=>document.getElementById(i);
+async function check(){
+  if(document.hidden)return;
+  try{
+    const r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)throw 0;const s=await r.json();
+    $('dot').className=s.online?'on':'';
+    $('stt').textContent=s.online?'Glasses online'+(s.mv>2800&&s.mv<4500?', battery '+(s.mv/1000).toFixed(2)+' V':''):'Glasses offline'+ago(s.seconds);
+  }catch(e){$('dot').className='';$('stt').textContent='Could not check the glasses'}
+}
+function ago(s){if(s==null)return '';const m=Math.round(s/60);return ', last seen '+(m<1?'just now':m<60?m+' min ago':m<2880?Math.round(m/60)+' h ago':Math.round(m/1440)+' days ago')}
+check();setInterval(check,8000);document.addEventListener('visibilitychange',check);
+</script>
 </body></html>
