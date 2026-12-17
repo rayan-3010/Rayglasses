@@ -7,39 +7,54 @@ const FILES='http://'+location.hostname+':'+(window.SDPORT||81);
 
 const style=document.createElement('style');
 style.textContent=`
+@font-face{font-family:Familjen;src:url(${BASE}familjen.woff2) format('woff2');font-weight:400 700;font-display:swap}
+:root{--foil:#d5d9db;--pale:#e9ecec;--board:#171b1a;--grey:#4a5352;--ribbon:#f0a51e;--wire:#c4251c}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
-body{background:#101214;color:#f2f3f4;font:16px/1.45 -apple-system,system-ui,sans-serif;padding:env(safe-area-inset-top) 16px calc(88px + env(safe-area-inset-bottom));max-width:720px;margin:auto}
-header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0}
-h1{font-size:20px;font-weight:650}h2{font-size:17px;font-weight:650;margin:24px 0 10px}
-#st{font-size:14px;color:#a9b0b6;text-align:right;font-variant-numeric:tabular-nums}
-p{color:#a9b0b6;font-size:15px}
-#view{position:relative;background:#000;border-radius:14px;overflow:hidden}
+html{background:var(--foil)}
+body{background:var(--foil);color:var(--board);font:400 17px/1.45 Familjen,system-ui,sans-serif;padding:env(safe-area-inset-top) 16px calc(96px + env(safe-area-inset-bottom));max-width:680px;margin:auto}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:16px 4px 12px}
+h1{font-size:30px;line-height:1.1;font-weight:700;letter-spacing:-.02em}
+h2{font-size:21px;line-height:1.2;font-weight:700;letter-spacing:-.01em;margin:32px 4px 12px}
+#st{font-size:15px;color:var(--grey);text-align:right;font-variant-numeric:tabular-nums}
+p{color:var(--grey);font-size:16px;max-width:60ch}
+/* the live picture sits in a lens: tight at the brow, round at the cheek */
+#view{position:relative;background:var(--board);border:7px solid var(--board);border-radius:26px 26px 64px 64px/26px 26px 72px 72px;overflow:hidden}
 #view canvas{display:block;width:100%;height:auto}#ov{position:absolute;inset:0;height:100%!important;pointer-events:none}
-#rec{position:absolute;top:10px;left:10px;background:#d92d20;border-radius:6px;padding:3px 9px;font-size:14px;font-weight:650;font-variant-numeric:tabular-nums}
-#msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;background:rgba(0,0,0,.65)}
-button,select{font:600 16px system-ui;color:#f2f3f4;background:#2a2f34;border:0;border-radius:12px;min-height:48px;padding:0 14px}
-button:active{opacity:.7}button:disabled{opacity:.45}
-button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #7cb8ff;outline-offset:2px}
-.main{background:#f2f3f4;color:#101214}.stop{background:#d92d20;color:#fff}
+#rec{position:absolute;top:12px;left:14px;background:var(--wire);color:#fff;border-radius:99px;padding:3px 12px;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+#msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:32px;background:rgba(23,27,26,.78);color:#fff}
+button,select{font:600 17px Familjen,system-ui,sans-serif;color:var(--board);background:var(--pale);border:0;border-radius:10px;min-height:48px;padding:0 14px}
+button{cursor:pointer}button:active{transform:translateY(1px)}button:disabled{opacity:.45}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--board);outline-offset:3px}
 .row{display:flex;gap:10px;margin-top:12px}.row>*{flex:1}
-.row .big{min-height:58px}
-.chip[aria-pressed=true]{background:#7cb8ff;color:#0b1a2a}
-#note{margin-top:12px;min-height:22px}
-.set{display:grid;grid-template-columns:104px 1fr 34px;align-items:center;gap:10px;min-height:44px;font-size:15px}
-.set output{text-align:right;color:#a9b0b6;font-variant-numeric:tabular-nums}
-.set select{grid-column:2/4;min-height:40px}
-input[type=range]{width:100%;accent-color:#7cb8ff}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-.tile{position:relative;aspect-ratio:1;padding:0;overflow:hidden;border-radius:8px;min-height:0;font-size:13px}
+.main{background:var(--ribbon)}
+/* capture controls: one board, two keys */
+.deck{background:var(--board);border-radius:99px;padding:7px;gap:7px;margin-top:16px}
+.deck button{min-height:62px;border-radius:99px;font-size:19px;font-weight:700}
+#br{background:none;color:#fff}
+#br::before{content:'';display:inline-block;width:14px;height:14px;border-radius:50%;background:#ff5347;margin-right:10px}
+#br.stop{background:var(--wire)}#br.stop::before{border-radius:2px;background:#fff}
+.chip{background:none;box-shadow:inset 0 0 0 2px var(--grey)}
+.chip[aria-pressed=true]{background:var(--board);color:#fff;box-shadow:none}
+#note{margin:14px 4px 0;min-height:24px}
+.set{display:grid;grid-template-columns:108px 1fr 30px;align-items:center;gap:12px;min-height:50px;padding:0 4px;font-size:17px}
+.set output{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.set select{grid-column:2/4;min-height:44px;width:100%}
+input[type=range]{width:100%;accent-color:var(--board)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.tile{position:relative;aspect-ratio:1;padding:0;overflow:hidden;border-radius:4px;min-height:0;font-size:14px}
 .tile img,.tile video{width:100%;height:100%;object-fit:cover;display:block}
-.tile span{position:absolute;left:6px;bottom:5px;background:rgba(0,0,0,.65);border-radius:5px;padding:1px 6px;font-weight:600}
-#viewer{position:fixed;inset:0;background:#101214;z-index:5;overflow:auto;padding:calc(12px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom))}
-#viewer .in{max-width:720px;margin:auto}
-#media{margin-top:12px}#media>*{width:100%;max-height:62vh;object-fit:contain;border-radius:12px;display:block;background:#000}
-nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#181b1e;padding-bottom:env(safe-area-inset-bottom);z-index:3}
-nav button{flex:1;background:none;border-radius:0;min-height:60px;color:#a9b0b6}
-nav button[aria-current=page]{color:#fff;box-shadow:inset 0 2px #7cb8ff}
+.tile span{position:absolute;left:6px;bottom:6px;background:var(--board);color:#fff;border-radius:99px;padding:1px 9px;font-weight:600}
+#gallery h2:first-child{margin-top:8px}
+#chess p{margin:0 4px}
+#board{width:100%;max-width:420px;aspect-ratio:4/3;border:7px solid var(--board);border-radius:26px 26px 64px 64px/26px 26px 72px 72px;background:repeating-conic-gradient(var(--board) 0 25%,var(--pale) 0 50%) 0 0/25% 33.334%;margin-bottom:22px}
+#viewer{position:fixed;inset:0;background:var(--board);color:#fff;z-index:5;overflow:auto;padding:calc(12px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom))}
+#viewer .in{max-width:680px;margin:auto}#viewer p{color:#c3c9c8}
+#viewer button:not(.main){background:#343b39;color:#fff}#viewer button:focus-visible{outline-color:#fff}
+#media{margin-top:12px}#media>*{width:100%;max-height:62vh;object-fit:contain;display:block;background:#000}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:6px;background:var(--pale);padding:8px 16px calc(8px + env(safe-area-inset-bottom));z-index:3}
+nav button{flex:1;max-width:220px;background:none;border-radius:99px;color:var(--grey)}
+nav button[aria-current=page]{color:#fff;background:var(--board)}
 `;
 document.head.append(style);
 document.title='Ray glasses';
@@ -49,7 +64,7 @@ document.body.innerHTML=`
 <main>
 <section id="live">
   <div id="view"><canvas id="c" width="800" height="600"></canvas><canvas id="ov" width="800" height="600"></canvas><div id="rec" hidden>0:00</div><div id="msg">Connecting to the glasses</div></div>
-  <div class="row"><button class="main big" id="bp">Take photo</button><button class="big" id="br">Record</button></div>
+  <div class="row deck"><button class="main" id="bp">Take photo</button><button id="br">Record</button></div>
   <div class="row"><button class="chip" id="bt" aria-pressed="false">Track</button><button class="chip" id="bl" aria-pressed="false">Listen</button><button class="chip" id="bs" aria-pressed="false">Picture</button></div>
   <p id="note" role="status"></p>
   <div id="pic" hidden><h2>Picture</h2><div id="sets"></div>
@@ -57,11 +72,11 @@ document.body.innerHTML=`
     <p style="margin-top:10px">Fix colours: point the glasses at plain white paper so it fills the middle of the picture, then tap.</p></div>
 </section>
 <section id="gallery" hidden>
-  <h2 style="margin-top:4px">On this phone</h2><p id="pe">Photos and clips you take with this app open show up here.</p><div class="grid" id="pg"></div>
+  <h2>On this phone</h2><p id="pe">Photos and clips you take with this app open show up here.</p><div class="grid" id="pg"></div>
   <h2>On the glasses</h2><p id="ge">Looking</p><div class="grid" id="gg"></div>
   <button id="more" hidden style="width:100%;margin-top:12px">Show more</button>
 </section>
-<section id="chess" hidden><p>Chess mode is coming next. It will watch a board through the glasses and read the best move into your headphones.</p></section>
+<section id="chess" hidden><div id="board"></div><h2 style="margin-top:0">Coming next</h2><p>Look at a chessboard through the glasses and hear the best move in your headphones.</p></section>
 </main>
 <div id="viewer" hidden><div class="in"><button id="vx">Close</button><div id="media"></div><p id="vt" role="status" style="margin-top:12px"></p>
   <div class="row"><button class="main" id="vs">Save to Photos</button><button id="vd">Delete</button></div></div></div>
@@ -108,7 +123,7 @@ $('bl').onclick=()=>{
   const on=$('bl').getAttribute('aria-pressed')!='true';
   try{if(navigator.audioSession)navigator.audioSession.type=on?'playback':'auto'}catch(e){}
   ear.gain.value=on?1:0;$('bl').setAttribute('aria-pressed',on);
-  note(on?(Date.now()-heard<3000?'Playing sound from the glasses. Use headphones to avoid an echo.':'No sound coming from the glasses. They need the version 5 code.'):'');
+  note(on?(Date.now()-heard<3000?'Playing sound from the glasses. Use headphones to avoid an echo.':'No sound coming from the glasses. They need the new glasses code.'):'');
 };
 
 // ---------- phone storage ----------
@@ -179,7 +194,7 @@ async function loadGlasses(){
     $('ge').hidden=!!files.length;
     $('ge').textContent=(info&&info.store=='card')?'Nothing saved yet.':'No photos yet. To record video with your phone in your pocket, the glasses need a microSD card.';
     moreGlasses();
-  }catch(e){$('ge').textContent='Could not read the glasses. They need the version 5 code, and must be switched on.'}
+  }catch(e){$('ge').textContent='Could not read the glasses. They need the new glasses code, and must be switched on.'}
 }
 function moreGlasses(){
   for(const f of files.slice(shown,shown+12)){
@@ -295,7 +310,7 @@ function drawSets(){
 }
 $('bs').onclick=async()=>{
   const on=$('pic').hidden;
-  if(on&&!await loadInfo())return note('Picture settings need the version 5 code on the glasses.');
+  if(on&&!await loadInfo())return note('Picture settings need the new glasses code on the glasses.');
   if(on)drawSets();$('pic').hidden=!on;$('bs').setAttribute('aria-pressed',on);
 };
 $('reset').onclick=async()=>{for(const k in DEF)await set(k,DEF[k]);drawSets();note('Picture settings are back to normal.')};

@@ -2,24 +2,44 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Ray glasses</title>
-<meta name="robots" content="noindex">
+<meta name="robots" content="noindex"><meta name="theme-color" content="#d5d9db">
 <style>
-*{box-sizing:border-box;margin:0}
-body{background:#101214;color:#f2f3f4;font:17px/1.5 -apple-system,system-ui,sans-serif;padding:48px 20px;max-width:520px;margin:auto}
-h1{font-size:28px;font-weight:650;margin-bottom:20px}
-ol{padding-left:22px;margin-bottom:28px}
-li{margin:8px 0;padding-left:4px}
-a.go{display:block;text-align:center;background:#f2f3f4;color:#101214;font-weight:650;border-radius:12px;padding:16px;text-decoration:none}
-a.go:active{opacity:.75}
-p{color:#a9b0b6;font-size:15px;margin-top:24px}
-p a{color:#7cb8ff}
+:root{--foil:#d5d9db;--pale:#e9ecec;--board:#171b1a;--grey:#4a5352;--ribbon:#f0a51e;--wire:#c4251c}*{box-sizing:border-box;margin:0}[hidden]{display:none!important}
+@font-face{font-family:Familjen;src:url(familjen.woff2) format('woff2');font-weight:400 700;font-display:swap}
+html{background:var(--foil)}
+body{color:var(--board);font:400 18px/1.45 Familjen,system-ui,sans-serif;max-width:560px;margin:auto;padding:calc(20px + env(safe-area-inset-top)) 20px calc(28px + env(safe-area-inset-bottom))}
+h1{font-size:clamp(44px,14vw,68px);line-height:.95;font-weight:700;letter-spacing:-.035em}
+p{color:var(--grey)}a{color:var(--board)}
+a:focus-visible,button:focus-visible{outline:3px solid var(--board);outline-offset:3px}
+.key{display:block;width:100%;text-align:center;border:0;border-radius:99px;padding:19px;font:700 20px Familjen,system-ui,sans-serif;text-decoration:none;color:var(--board);background:var(--ribbon);cursor:pointer}
+.key:active{transform:translateY(1px)}
+svg{display:block;width:calc(100% + 40px);margin:0 -20px 12px}
+ol{list-style:none;padding:0;margin:22px 0 26px;counter-reset:s}
+li{counter-increment:s;display:grid;grid-template-columns:30px 1fr;padding:7px 0}
+li::before{content:counter(s);font-weight:700}
+.alt{margin-top:20px;font-size:16px;text-align:center}
 </style></head><body>
+<svg viewBox="0 0 400 236" role="img" aria-label="Glasses with a camera on one side, joined by an amber ribbon to a small circuit board">
+<g fill="#e9ecec" stroke="#171b1a" stroke-width="11" stroke-linejoin="round">
+<path d="M22 62Q20 50 34 48Q88 40 148 50Q162 53 160 68Q158 108 138 128Q120 143 84 141Q48 139 34 114Q24 94 22 62Z"/>
+<path d="M338 62Q340 50 326 48Q272 40 212 50Q198 53 200 68Q202 108 222 128Q240 143 276 141Q312 139 326 114Q336 94 338 62Z"/>
+</g>
+<path d="M159 66Q180 52 201 66" fill="none" stroke="#171b1a" stroke-width="11"/>
+<path d="M50 70L88 62M46 92L70 86" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+<path d="M23 60L0 52" stroke="#171b1a" stroke-width="13"/>
+<path d="M352 66C398 78 396 118 372 134C352 147 344 150 342 172" fill="none" stroke="#f0a51e" stroke-width="24"/>
+<path d="M348 66C390 80 388 114 367 128C345 143 337 150 335 172M356 66C406 76 404 122 377 140C359 151 351 154 349 172" fill="none" stroke="#b87510" stroke-width="1.5"/>
+<circle cx="343" cy="58" r="25" fill="#171b1a"/><circle cx="343" cy="58" r="16" fill="#343b39"/><circle cx="343" cy="58" r="9" fill="#171b1a"/><circle cx="339" cy="53" r="3.5" fill="#fff"/>
+<g transform="rotate(-6 340 196)"><rect x="304" y="166" width="72" height="64" rx="5" fill="#171b1a"/>
+<g fill="#d5d9db"><circle cx="311" cy="173" r="3"/><circle cx="369" cy="173" r="3"/><circle cx="311" cy="223" r="3"/><circle cx="369" cy="223" r="3"/></g><rect x="300" y="190" width="13" height="17" rx="2" fill="#8b9594"/>
+<rect x="328" y="184" width="26" height="26" rx="2" fill="#343b39"/></g>
+</svg>
 <h1>Ray glasses</h1>
 <ol>
-<li>Open Settings, Personal Hotspot, and leave it on screen.</li>
-<li>Switch the glasses on and wait for a device to join.</li>
-<li>Come back here.</li>
+<li>Open Settings, then Personal Hotspot, and leave it on screen.</li>
+<li>Switch the glasses on and wait for them to join.</li>
+<li>Come back here and open them.</li>
 </ol>
-<a class="go" href="http://172.20.10.10/">Open glasses</a>
-<p>Joined the RayGlasses Wi-Fi instead? <a href="http://192.168.4.1/">Open them this way</a>.</p>
+<a class="key" href="http://172.20.10.10/">Open glasses</a>
+<p class="alt">On the RayGlasses Wi-Fi instead? <a href="http://192.168.4.1/">Use this link</a></p>
 </body></html>
