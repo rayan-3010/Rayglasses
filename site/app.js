@@ -421,7 +421,7 @@ async function grabPhoto(){
 
 // ---------- camera settings (kept on the glasses) ----------
 const SETS=[['size','Size',['Smooth, 800 x 600','Sharper, 1024 x 768','HD, 1280 x 720 (slower)']],['wb','Light',['Automatic','Sunny','Cloudy','Office','Home']],
-  ['ae','Exposure',-5,5],['sh','Sharpness',-3,3],['flip','Upside down',['Normal','Flipped']],['mirror','Mirror',['Normal','Mirrored']]];
+  ['ae','Exposure',-5,5],['sh','Sharpness',-3,3],['flip','Upside down',['Normal','Flipped']],['mirror','Mirror',['Normal','Mirrored']],['roll','Last minute',['Only with this app open','Always, on the memory card']]];
 let info=null;
 const set=(k,v)=>{if(info)info.set[k]=v;return post('/set?k='+k+'&v='+v)};
 async function loadInfo(){try{const r=await fetch('/info',{cache:'no-store'});info=r.ok?await r.json():null}catch(e){info=null}return info}
@@ -434,7 +434,7 @@ function control([k,label,a,b],get,put){
 async function drawSets(){
   drawLooks();await loadInfo();$('nocam').hidden=!!info;if(!info)return $('sets').replaceChildren();
   if(info.set.wb>4)set('wb',0);
-  $('sets').replaceChildren(...SETS.map(x=>control(x,k=>info.set[k],(k,v,live)=>{if(live)return;if(rec&&k=='size')note('The size changes after this recording.');set(k,v)})));
+  $('sets').replaceChildren(...SETS.filter(([k])=>k in info.set).map(x=>control(x,k=>info.set[k],(k,v,live)=>{if(live)return;if(rec&&k=='size')note('The size changes after this recording.');set(k,v)})));
 }
 
 // ---------- colour correction (done on the phone, so clips and photos get it too) ----------

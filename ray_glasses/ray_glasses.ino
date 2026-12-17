@@ -1,11 +1,11 @@
 /*
-  Ray glasses, version 10 (chess mode, save the last minute, joins your hotspot whenever it appears)
+  Ray glasses, version 11 (save the last minute without your phone)
   Board: Waveshare ESP32-S3-CAM-OVxxxx
 
   BOOT button   press once         take a photo
                 press twice fast   start / stop recording (light blinks while recording)
                                    5 quick flashes = nowhere to save it, so it did not start
-                hold 2 seconds     save the last minute (2 quick flashes). Needs the app open on your phone
+                hold 2 seconds     save the last minute (2 quick flashes). Needs a memory card, or the app open
   PWR button    press once         chess mode on / off in the app
                 hold 2 seconds     power off (battery only)
 
@@ -80,8 +80,8 @@ SemaphoreHandle_t frameLock, photoLock;
 
 volatile uint32_t frameSeq = 0, photoCount = 0, momentCount = 0;
 volatile bool cameraOk = false, sdOk = false, flashOk = false, micOk = false, chessMode = false;
-volatile uint32_t lastViewer = 0, flashes = 0;
-volatile bool wantPhoto = false, wantRecord = false, recording = false;
+volatile uint32_t lastViewer = 0, lastStream = 0, flashes = 0;
+volatile bool wantPhoto = false, wantRecord = false, recording = false, wantKeep = false, rolling = false, stopping = false;
 volatile int batteryMv = 0;
 volatile int liveQuality = 12;  // compression right now. Goes up when the Wi-Fi is slow, to keep the video smooth
 int nextFile = 1;
@@ -90,12 +90,13 @@ char clipName[16] = "";
 
 // Picture settings, changed from the app and remembered when switched off
 struct Setting { const char *key; int lo, hi, value; };
-enum { S_BR, S_CT, S_SA, S_SH, S_AE, S_Q, S_SIZE, S_FLIP, S_MIRROR, S_WB, S_R, S_G, S_B, S_COUNT };
+enum { S_BR, S_CT, S_SA, S_SH, S_AE, S_Q, S_SIZE, S_FLIP, S_MIRROR, S_WB, S_R, S_G, S_B, S_ROLL, S_COUNT };
 Setting settings[S_COUNT] = {
   {"br", -3, 3, 0}, {"ct", -3, 3, 0}, {"sa", -4, 4, 1}, {"sh", -3, 3, 1}, {"ae", -5, 5, 2}, {"q", 6, 30, 12},
   {"size", 0, 2, 0}, {"flip", 0, 1, 0}, {"mirror", 0, 1, 0},
   {"wb", 0, 5, 0},  // 0 auto, 1 sunny, 2 cloudy, 3 office, 4 home, 5 use r g b below
   {"r", 1024, 4095, 1024}, {"g", 1024, 4095, 1024}, {"b", 1024, 4095, 1024},
+  {"roll", 0, 1, 1},  // 1 = always keep the last minute on the memory card while the app is closed
 };
 struct Change { int which, value; };
 QueueHandle_t changes;
@@ -289,6 +290,7 @@ void applySetting(int which) {
     case S_Q: liveQuality = v; s->set_quality(s, v); break;
     case S_FLIP: s->set_vflip(s, v); break;
     case S_MIRROR: s->set_hmirror(s, v); break;
+    case S_ROLL: break;
     case S_SIZE: videoMode = v; s->set_framesize(s, MODES[v].size); break;
     default:  // white balance
       if (settings[S_WB].value < 5) { if (which == S_WB) s->set_wb_mode(s, v); break; }
@@ -384,6 +386,61 @@ void takePhoto(camera_fb_t *now) {
   Serial.println("Photo taken");
 }
 
+bool appOpen() { return lastStream && millis() - lastStream < 3000; }  // the full app, not the basic page
+
+// ---------------- the last minute, on the memory card ----------------
+// While the app is closed, the glasses film into two files in turn, a minute each, and write over the older one.
+// So the card always holds the last one to two minutes. Only cameraTask uses these.
+const uint32_t ROLL_MS = 60000;
+const uint64_t ROLL_SPACE = 400ULL * 1024 * 1024;  // leave this much free, so it never fills the card
+uint32_t rollEnded[2] = {0, 0}, rollBegan = 0, rollRetry = 0;  // rollEnded: when each file was finished, 0 = nothing in it
+int rollFile = 0;
+
+void rollPath(char *path, size_t n, int file) { snprintf(path, n, "/sdcard/ROLL%d.avi", file); }
+
+void rollStart() {
+  mountCard();
+  char path[24];
+  rollPath(path, sizeof path, rollFile ^ 1);
+  rollEnded[rollFile ^ 1] = 0;
+  if (!sdOk || SD_MMC.totalBytes() - SD_MMC.usedBytes() < ROLL_SPACE || !avi.open(path, MODES[videoMode].w, MODES[videoMode].h)) {
+    rollRetry = millis() + 60000;  // no card, or it is nearly full. Look again in a minute
+    return;
+  }
+  rollFile ^= 1;
+  rollBegan = millis();
+  liveQuality = settings[S_Q].value;  // the Wi-Fi may have lowered it
+  rolling = true;
+}
+
+void rollStop() {
+  if (!rolling) return;
+  bool some = avi.frameCount() > 0, ok = avi.close(millis() - rollBegan);
+  rollEnded[rollFile] = ok && some ? millis() : 0;
+  if (!ok) {
+    Serial.println("Could not keep the last minute on the card, trying again in a minute");
+    SD_MMC.end();
+    sdOk = false;
+    rollRetry = millis() + 60000;
+  }
+  rolling = false;
+}
+
+// Gives the last minute proper names, so it shows up in the Gallery. Returns how many clips were kept.
+int rollKeep() {
+  rollStop();
+  int kept = 0;
+  for (int file : {rollFile ^ 1, rollFile}) {  // older one first
+    if (!rollEnded[file] || millis() - rollEnded[file] > ROLL_MS) continue;
+    char from[24], to[24];
+    rollPath(from, sizeof from, file);
+    snprintf(to, sizeof to, "/sdcard/VID%04d.avi", nextFile++);
+    if (rename(from, to) == 0) { kept++; Serial.printf("Kept %s\n", to); }
+    rollEnded[file] = 0;
+  }
+  return kept;
+}
+
 void cameraTask(void *) {
   uint32_t began = 0, soundFrom = 0, settled = 0;
   bool unsaved = false;
@@ -398,6 +455,7 @@ void cameraTask(void *) {
 
     Change ch;
     while (!recording && xQueueReceive(changes, &ch, 0)) {
+      if (ch.which == S_SIZE) rollStop();  // one file holds one picture size
       settings[ch.which].value = ch.value;
       applySetting(ch.which);
       unsaved = true;
@@ -409,7 +467,7 @@ void cameraTask(void *) {
     }
     if (unsaved && millis() - settled > 3000) { saveSettings(); unsaved = false; }
 
-    if (wantRecord && !recording) mountCard();
+    if (wantRecord && !recording) { rollStop(); mountCard(); }
     if (wantRecord && !recording && !sdOk && millis() - lastViewer > 3000) {
       Serial.println("Not recording: no memory card, and the app is not open on your phone");
       wantRecord = false;
@@ -429,6 +487,20 @@ void cameraTask(void *) {
       recording = true;
     }
 
+    if (wantKeep) {
+      wantKeep = false;
+      bool open = appOpen();
+      int kept = rollKeep();
+      if (open) momentCount = momentCount + 1;  // the app keeps its own last minute
+      flashes = kept || open || recording ? 2 : 5;
+    }
+    bool roll = settings[S_ROLL].value && !recording && !wantRecord && !stopping && !appOpen();
+    if (rolling && (!roll || millis() - rollBegan > ROLL_MS)) rollStop();
+    if (roll && !rolling && fb && (int32_t)(millis() - rollRetry) >= 0) {
+      if (!rollEnded[rollFile] || millis() - rollEnded[rollFile] > 1000) soundFrom = soundAt;  // else carry straight on
+      rollStart();
+    }
+
     if (fb) {
       cameraOk = true;
       if (jpegWidth(fb->buf, fb->len) == MODES[videoMode].w && fb->len <= FRAME_MAX) {
@@ -437,11 +509,14 @@ void cameraTask(void *) {
         frameLen = fb->len;
         frameSeq = frameSeq + 1;
         xSemaphoreGive(frameLock);
-        if (recording && avi.isOpen() && !avi.add(fb->buf, fb->len)) {
-          Serial.println("Card full, card error or clip too long, so recording stopped");
-          wantRecord = false;
+        if (avi.isOpen() && !avi.add(fb->buf, fb->len)) {
+          if (rolling) rollStop();
+          else {
+            Serial.println("Card full, card error or clip too long, so recording stopped");
+            wantRecord = false;
+          }
         }
-        while (recording && avi.isOpen()) {
+        while (avi.isOpen()) {
           uint32_t n = copySound(pcm, soundFrom, 4096);
           if (!n || !avi.addSound(pcm, n) || n < 4096) break;
         }
@@ -498,6 +573,7 @@ esp_err_t onPage(httpd_req_t *r) {
 esp_err_t onFrame(httpd_req_t *r) {
   char v[16] = "0", st[64], av[48];
   lastViewer = millis();
+  if (r->user_ctx) lastStream = lastViewer;
   getParam(r, "after", v, sizeof v);
   uint32_t after = strtoul(v, nullptr, 10);
   for (int i = 0; i < 100 && frameSeq == after; i++) vTaskDelay(pdMS_TO_TICKS(5));
@@ -559,7 +635,7 @@ void streamTask(void *) {
         vTaskDelay(1);
         continue;
       }
-      quiet = lastViewer = millis();
+      quiet = lastViewer = lastStream = millis();
       xSemaphoreTake(frameLock, portMAX_DELAY);
       uint32_t pic = frameLen;
       seen = frameSeq;
@@ -664,7 +740,7 @@ esp_err_t onCommand(httpd_req_t *r) {
 
 esp_err_t onInfo(httpd_req_t *r) {
   char b[420];
-  int n = snprintf(b, sizeof b, "{\"v\":10,\"cam\":%d,\"mic\":%d,\"store\":\"%s\",\"freeKB\":%u,\"set\":{", cameraId, micOk ? 1 : 0,
+  int n = snprintf(b, sizeof b, "{\"v\":11,\"cam\":%d,\"mic\":%d,\"store\":\"%s\",\"freeKB\":%u,\"set\":{", cameraId, micOk ? 1 : 0,
                    sdOk ? "card" : flashOk ? "flash" : "none",
                    (unsigned)(sdOk ? (SD_MMC.totalBytes() - SD_MMC.usedBytes()) / 1024 : flashOk ? FFat.freeBytes() / 1024 : 0));
   for (int i = 0; i < S_COUNT; i++) n += snprintf(b + n, sizeof b - n, "%s\"%s\":%d", i ? "," : "", settings[i].key, settings[i].value);
@@ -946,12 +1022,14 @@ Button boot(PIN_BOOT), pwr(PIN_PWR);
 void powerOff() {
   Serial.println("Powering off");
   wantRecord = false;
-  for (int i = 0; i < 300 && recording; i++) delay(10);  // let the clip finish saving
+  stopping = true;
+  for (int i = 0; i < 300 && (recording || rolling); i++) delay(10);  // let the clip finish saving
   setHelperBit(BIT_LED, false);
   setHelperBit(BIT_BATTERY, false);
   while (digitalRead(PIN_PWR) == LOW) delay(10);  // power cuts when you let go
   delay(1000);
   // Still running means the USB cable is powering the board, so carry on as normal.
+  stopping = false;
   setHelperBit(BIT_BATTERY, true);
   setHelperBit(BIT_LED, true);
   Serial.println("Still on because USB is plugged in");
@@ -1014,11 +1092,7 @@ void loop() {
   int b = boot.check(true);
   if (b == 1) wantPhoto = true;
   if (b == 2) wantRecord = !wantRecord;
-  if (b == 3) {  // the last minute is kept in the app, so it has to be open
-    bool watching = lastViewer && millis() - lastViewer < 3000;
-    if (watching) momentCount = momentCount + 1;
-    flashes = watching ? 2 : 5;
-  }
+  if (b == 3) wantKeep = true;  // save the last minute
 
   int p = pwr.check(false);
   if (p == 1) {
