@@ -458,8 +458,8 @@ const gc=document.createElement('canvas'),gl=gc.getContext('webgl',{preserveDraw
 if(gl){
   const sh=(t,q)=>{const o=gl.createShader(t);gl.shaderSource(o,q);gl.compileShader(o);return o},pr=gl.createProgram();
   gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec2 p;varying vec2 v;void main(){v=vec2(p.x+1.,1.-p.y)*.5;gl_Position=vec4(p,0,1);}'));
-  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,`precision highp float;varying vec2 v;uniform sampler2D t,q;uniform vec3 g;uniform vec4 k;uniform vec4 b;uniform vec4 e;
-// k: colour, contrast, purple, brighter edges.  b: haze, lift, white point, how much to steady the grain.  e: pixel size, smoothing, shape
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,`precision highp float;varying vec2 v;uniform sampler2D t,q;uniform vec3 g;uniform vec4 k;uniform vec4 b;uniform vec4 e;uniform float l;
+// k: colour, contrast, purple, brighter edges.  b: haze, lift, white point, how much to steady the grain.  e: pixel size, smoothing, shape.  l: how much to take out vertical lines
 void main(){
   vec3 o=texture2D(t,v).rgb;
   if(e.z>0.){                                                // smooth grain, but never across an edge
@@ -467,6 +467,17 @@ void main(){
     for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
       if(x==0&&y==0)continue;vec3 c=texture2D(t,v+vec2(x,y)*e.xy*1.25).rgb,d=c-o;float w=exp(-dot(d,d)*260.);s+=c*w;n+=w;}
     o=mix(o,s/n,e.z);
+  }
+  // In the dark the sensor draws faint vertical lines, the same from top to bottom. Measure this column against its
+  // neighbours well above and below, leave out anything strong enough to be a real edge, and take the rest away.
+  if(l>0.){
+    vec3 s=vec3(0.);float n=.001;
+    for(int y=-6;y<=6;y++){
+      vec2 q=vec2(v.x,v.y+float(y)*13.*e.y);if(q.y<0.||q.y>1.)continue;
+      vec3 a=texture2D(t,q).rgb,m=a;for(int x=1;x<=3;x++){vec2 h=vec2(float(x)*2.*e.x,0.);m+=texture2D(t,q+h).rgb+texture2D(t,q-h).rgb;}
+      vec3 d=a-m/7.;float w=exp(-dot(d,d)*400.);s+=d*w;n+=w;
+    }
+    o=max(o-s/n*l*(1.-smoothstep(.35,.6,max(o.r,max(o.g,o.b)))),0.);
   }
   vec3 c=max(pow(o,vec3(2.2))*g-b.x,0.);                     // real light, colour balance, haze
   vec2 p=(v-.5)*vec2(e.w,1.);float r=dot(p,p)/(.25*(e.w*e.w+1.));c*=1.+k.w*r*r; // lenses go dark towards the corners
@@ -483,7 +494,7 @@ void main(){
     const l=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);
     for(const u of[1,0]){gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());for(const q of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,q,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)}
     gl.uniform1i(gl.getUniformLocation(pr,'q'),1);
-    U={};for(const n of['g','k','b','e'])U[n]=gl.getUniformLocation(pr,n);
+    U={};for(const n of['g','k','b','e','l'])U[n]=gl.getUniformLocation(pr,n);
   }
 }
 const eye=document.createElement('canvas');eye.width=64;eye.height=48;const ex=eye.getContext('2d',{willReadFrequently:true});
@@ -514,6 +525,7 @@ function grade(img,m){
   const lift=(auto?m.G:1)*Math.pow(2,look.light/18),white=auto?m.hi:1,grain=look.noise/100*Math.min(1,.25+Math.max(0,lift-1)/4);
   gl.viewport(0,0,gc.width,gc.height);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,img);
   gl.uniform3fv(U.g,g);gl.uniform4f(U.b,auto?m.lo:0,lift,white,m===scene&&same?grain*.85:0);gl.uniform4f(U.e,1/img.width,1/img.height,Math.min(1,grain*1.5),img.width/img.height);
+  gl.uniform1f(U.l,look.noise?Math.min(1,Math.max(0,lift-1.3)):0); // only when a dark picture is being brightened
   gl.uniform4f(U.k,1+look.sat/50+(auto?.1:0),look.con/60,look.purple/100,auto?look.edge/100*1.2:0);
   gl.drawArrays(gl.TRIANGLES,0,3);
   if(m===scene&&grain>0){gl.activeTexture(gl.TEXTURE1);gl.copyTexImage2D(gl.TEXTURE_2D,0,gl.RGB,0,0,gc.width,gc.height,0);gl.activeTexture(gl.TEXTURE0)}
