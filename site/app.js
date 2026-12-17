@@ -19,7 +19,7 @@ h2{font-size:19px;line-height:1.25;font-weight:600;letter-spacing:-.02em;margin:
 #dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#636366;margin-right:7px}#dot.on{background:#30d158}
 #st{font-size:13px;color:var(--grey);text-align:right;font-variant-numeric:tabular-nums}
 p{color:var(--grey);font-size:15px;max-width:60ch}
-#view{position:relative;background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden}
+#view{position:relative;margin-inline:auto;background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden}
 #view canvas{display:block;width:100%;height:auto}#ov{position:absolute;inset:0;height:100%!important;pointer-events:none}
 #view.pick{border-color:var(--sky);box-shadow:0 0 0 2px var(--sky);cursor:crosshair}
 #rec{position:absolute;top:12px;left:12px;background:#d92d20;color:#fff;border-radius:99px;padding:3px 11px;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
@@ -70,7 +70,7 @@ document.body.innerHTML=`
   <div class="four"><button class="main" id="bp">Take photo</button><button id="br">Record</button><button id="bt" aria-pressed="false">Track objects</button><button id="bl" aria-pressed="false">Listen</button><button id="bm" style="grid-column:1/3">Save the last minute</button></div>
 </section>
 <section id="colour" hidden>
-  <div class="four"><button id="cauto" aria-pressed="false">Auto colour</button><button id="cpick" aria-pressed="false">Tap on white</button><button id="clock" aria-pressed="false">Lock colours</button><button id="chold">Hold for original</button></div>
+  <div class="four"><button id="cauto" aria-pressed="false">Auto colour</button><button id="cpick" aria-pressed="false">Tap on white</button><button id="clock" aria-pressed="false">Lock colours</button><button id="chold">Hold for original</button></div><button id="cturn" style="width:100%;margin-top:10px">Rotate the picture</button>
 </section>
 <p id="note" role="status"></p>
 <section id="colour2" hidden>
@@ -267,9 +267,9 @@ async function convert(f,live,tell,show){ // live() turns false if the person ga
 }
 // Plays pictures and sound once and records them as a normal video. a: pics, times (seconds), end, pcm
 async function render(a,began,name,live,tell,show){
-  const cv=document.createElement('canvas'),g=cv.getContext('2d'),first=await decode(a.pics[0]),tone=fresh();
-  const paint=(im,i)=>{g.drawImage(grade(im,tone),0,0,cv.width,cv.height);stampOn(g,cv.width,cv.height,began&&began+a.times[i]*1000)};
-  cv.width=first.width;cv.height=first.height;paint(first,0);show(cv);tell('Playing it once to turn it into a normal video. Keep this open.');
+  const cv=document.createElement('canvas'),g=cv.getContext('2d'),first=await decode(a.pics[0]),tone=fresh(),q=look.turn; // one video keeps one shape
+  const paint=(im,i)=>{g.drawImage(turn(grade(im,tone),q),0,0,cv.width,cv.height);stampOn(g,cv.width,cv.height,began&&began+a.times[i]*1000)};
+  cv.width=q%2?first.height:first.width;cv.height=q%2?first.width:first.height;paint(first,0);show(cv);tell('Playing it once to turn it into a normal video. Keep this open.');
   const type=videoType(),tracks=cv.captureStream(25).getVideoTracks(),parts=[];let src=null;
   if(ac&&a.pcm.length){
     const b=ac.createBuffer(1,a.pcm.length,16000);b.copyToChannel(a.pcm,0);const d=ac.createMediaStreamDestination();
@@ -439,7 +439,7 @@ async function drawSets(){
 
 // ---------- colour correction (done on the phone, so clips and photos get it too) ----------
 const LOOKS=[['light','Brightness',-50,50],['warm','Warmth',-50,50],['tint','Green, pink',-50,50],['sat','Colour',-50,50],['con','Contrast',-50,50],['edge','Brighter edges',0,100],['noise','Less grain',0,100],['purple','Less purple',0,100]];
-const PLAIN={mode:'auto',gain:[1,1,1],warm:0,tint:0,sat:0,light:0,con:0,edge:20,noise:50,purple:0,stamp:1};
+const PLAIN={mode:'auto',gain:[1,1,1],warm:0,tint:0,sat:0,light:0,con:0,edge:20,noise:50,purple:0,stamp:1,turn:0};
 let look={...PLAIN},raw=false;
 try{look={...PLAIN,...JSON.parse(localStorage.getItem('look')||'{}')}}catch(e){}
 // Saved on the phone straight away, and on the glasses a moment later. The glasses' copy wins, so it survives
@@ -531,6 +531,14 @@ function grade(img,m){
   if(m===scene&&grain>0){gl.activeTexture(gl.TEXTURE1);gl.copyTexImage2D(gl.TEXTURE_2D,0,gl.RGB,0,0,gc.width,gc.height,0);gl.activeTexture(gl.TEXTURE0)}
   last=m;return gc;
 }
+// Turns a picture clockwise in quarters, to match how the camera sits in the glasses. Goes after grade(), because the
+// line remover needs the sensor's columns to still be upright.
+const tc=document.createElement('canvas'),tx=tc.getContext('2d');
+function turn(img,q=look.turn){
+  if(!q)return img;const w=img.width,h=img.height,W=q%2?h:w,H=q%2?w:h;
+  if(tc.width!=W||tc.height!=H){tc.width=W;tc.height=H}
+  tx.setTransform(1,0,0,1,W/2,H/2);tx.rotate(q*Math.PI/2);tx.drawImage(img,-w/2,-h/2);return tc;
+}
 const two=v=>String(v).padStart(2,'0'),MON='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 const when=t=>{const d=new Date(t);return d.getDate()+' '+MON[d.getMonth()]+' '+d.getFullYear()+', '+two(d.getHours())+':'+two(d.getMinutes())+':'+two(d.getSeconds())};
 function stampOn(g,w,h,t){
@@ -552,7 +560,7 @@ async function exif(blob,t){
 }
 async function gradeBlob(blob,t){
   try{
-    const i=await decode(blob),cv=document.createElement('canvas'),g=cv.getContext('2d');cv.width=i.width;cv.height=i.height;g.drawImage(grade(i,fresh()),0,0);if(i.close)i.close();
+    const i=await decode(blob),cv=document.createElement('canvas'),g=cv.getContext('2d');const p=turn(grade(i,fresh()));cv.width=p.width;cv.height=p.height;g.drawImage(p,0,0);if(i.close)i.close();
     stampOn(g,cv.width,cv.height,t);return await exif(await new Promise(ok=>cv.toBlob(b=>ok(b||blob),'image/jpeg',.93)),t);
   }catch(e){return blob}
 }
@@ -582,10 +590,11 @@ $('clock').onclick=()=>{
   scene=fresh();saveLook();drawLooks();picking(false);note(look.mode=='lock'?'Locked. The colours stay exactly like this until you unlock them.':'Unlocked.');
 };
 $('cstamp').onclick=()=>{look.stamp=look.stamp?0:1;saveLook();drawLooks();note(look.stamp?'The date and time will be printed in the corner.':'No date and time in the picture.')};
+$('cturn').onclick=()=>{if(rec)return note('Stop recording first, then rotate.');look.turn=(look.turn+1)%4;lastImg.ok=0;saveLook();note(look.turn?'Turned '+look.turn*90+' degrees. Photos and clips are turned too.':'Back to the normal way up.')};
 let sureReset=0;
 $('creset').onclick=()=>{
   if(Date.now()-sureReset>4000){sureReset=Date.now();$('creset').textContent='Tap again to reset everything';setTimeout(()=>$('creset').textContent='Reset all colours',4000);return}
-  sureReset=0;$('creset').textContent='Reset all colours';look={...PLAIN,gain:[1,1,1],stamp:look.stamp};scene=fresh();saveLook();drawLooks();note('Colour is back to automatic.')};
+  sureReset=0;$('creset').textContent='Reset all colours';look={...PLAIN,gain:[1,1,1],stamp:look.stamp,turn:look.turn};scene=fresh();saveLook();drawLooks();note('Colour is back to automatic.')};
 addEventListener('pagehide',()=>{if(lookTimer){clearTimeout(lookTimer);fetch('/look',{method:'POST',body:JSON.stringify(look),keepalive:true}).catch(()=>{})}});
 if(!U)$('cauto').disabled=$('cpick').disabled=true;
 
@@ -659,9 +668,10 @@ async function show(pic){ // always draws the newest picture and skips any it ha
     const p=next;next=null;
     try{
       const i=await decode(p);
-      if(c.width!=i.width||c.height!=i.height){c.width=ov.width=i.width;c.height=ov.height=i.height}
-      if(pick||!lastImg.ok){lastImg.ok=1;if(lastImg.width!=i.width||lastImg.height!=i.height){lastImg.width=i.width;lastImg.height=i.height}lx.drawImage(i,0,0)}
-      const fixed=grade(i,scene);x.drawImage(fixed,0,0);if(chess)chess.frame(fixed);stampOn(x,c.width,c.height,Date.now());if(i.close)i.close();drawn=true;n++;say('');drawTracks();spot();
+      if(pick||!lastImg.ok){const o=turn(i);lastImg.ok=1;if(lastImg.width!=o.width||lastImg.height!=o.height){lastImg.width=o.width;lastImg.height=o.height}lx.drawImage(o,0,0)}
+      const fixed=turn(grade(i,scene)),w=fixed.width,h=fixed.height;
+      if(c.width!=w||c.height!=h){c.width=ov.width=w;c.height=ov.height=h;tracks=[];$('view').style.maxWidth=w<h?60*w/h+'vh':''} // a tall picture still leaves room for the buttons
+      x.drawImage(fixed,0,0);if(chess)chess.frame(fixed);stampOn(x,c.width,c.height,Date.now());if(i.close)i.close();drawn=true;n++;say('');drawTracks();spot();
     }catch(e){}
   }
   drawing=false;
